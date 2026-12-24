@@ -1,0 +1,8 @@
+{
+  "name": "Proba QG - V4",
+  "description": "V4 - remise a jour du moteur - 10% ROI",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
