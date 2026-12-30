@@ -1,18 +1,4 @@
-import { useState } from 'react';
-import {
-  Award,
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Cpu,
-  Filter,
-  Layers,
-  RefreshCw,
-  Shield,
-  Sliders,
-  Target,
-  TrendingUp,
-} from 'lucide-react';
+import { Award, Compass, Cpu, Layers, RefreshCw, Shield, TrendingUp } from 'lucide-react';
 import type { EngineConfig, TrackRecordSummary } from '../types/turf';
 
 interface V3ProEnginePanelProps {
@@ -25,7 +11,7 @@ interface V3ProEnginePanelProps {
 }
 
 interface V3Preset {
-  id: 'prudent' | 'balanced' | 'alpha' | 'high_hit';
+  id: 'prudent' | 'balanced' | 'alpha';
   label: string;
   badge: string;
   description: string;
@@ -35,158 +21,97 @@ interface V3Preset {
   matches: (c: EngineConfig) => boolean;
 }
 
+const LOCKED_CORE_ML: Partial<EngineConfig> = {
+  l2Lambda: 0.14,
+  learningRate: 0.0035,
+  calibrationMode: 'PLATT',
+  maxStakePct: 0.03,
+  maxRaceExposurePct: 0.07,
+  antiLateDriftFilter: false,
+  focusTopModelHighHit: false,
+  prioritizeHighHitFormats: true,
+  excludeUnpredictableRaces: false,
+  excludeForeignRaces: false,
+  targetRacesPerDay: 0,
+  enableEnsembleModel: true,
+  ensembleWeight: 0.20,
+  enablePariMutuelPoolModel: true,
+  enablePortfolioKelly: true,
+  enableRegimeFilter: true,
+  enableClvCalibration: true,
+  enableHippodromeBias: true,
+  hippodromeBiasOnlyConfirmed: true,
+};
+
 const V3_PRESETS: V3Preset[] = [
   {
     id: 'prudent',
     label: 'Prudent / Régulier',
-    badge: 'DD minimal',
-    description: 'Sélection rigoureuse + anti-dérive + plafond 5 % BK par course pour lisser la courbe.',
-    metricsHint: 'Sharpe élevé · Drawdown réduit',
+    badge: 'DD réduit',
+    description: 'Sélection plus stricte (EV +2 %, ouverture 75 %, Kelly 15 %) pour lisser les écarts.',
+    metricsHint: 'Drawdown réduit · Haute régularité',
     icon: Shield,
     patch: {
-      l2Lambda: 0.14,
-      learningRate: 0.0035,
-      calibrationMode: 'PLATT',
-      minEvWin: 0.015,
-      minEvPlace: 0.008,
+      ...LOCKED_CORE_ML,
+      minEvWin: 0.02,
+      minEvPlace: 0.01,
       minEvExotic: 0.07,
       recommendationOpenness: 75,
-      kellyFraction: 0.2,
-      maxStakePct: 0.025,
+      minBetWinProb: 0,
+      kellyFraction: 0.15,
       stakeScalePct: 100,
-      maxRaceExposurePct: 0.05,
-      antiLateDriftFilter: true,
-      focusTopModelHighHit: false,
-      prioritizeHighHitFormats: true,
-      excludeUnpredictableRaces: true,
       dynamicBankrollCompounding: true,
-      enableEnsembleModel: true,
-      ensembleWeight: 0.20,
-      enablePariMutuelPoolModel: true,
-      enablePortfolioKelly: true,
-      enableRegimeFilter: true,
-      enableClvCalibration: true,
     },
     matches: (c) =>
-      c.focusTopModelHighHit !== true &&
-      c.antiLateDriftFilter === true &&
       Math.round(c.recommendationOpenness ?? 88) <= 78 &&
-      Math.abs((c.maxRaceExposurePct ?? 0.07) - 0.05) < 0.005,
+      c.kellyFraction <= 0.18 &&
+      c.minEvWin >= 0.015,
   },
   {
     id: 'balanced',
     label: 'Équilibré Pro',
     badge: 'Recommandé',
-    description: 'Réglage calibré 2026 (Platt, EV 1.0 % / 0.5 %, ouverture 88 %, élagage pro & Kelly fractionné).',
+    description: 'Réglage calibré 2026 (EV 1,0 % / 0,5 %, ouverture 88 %, Kelly 25 %, capitalisation active).',
     metricsHint: 'Meilleur compromis volume / ROI',
     icon: Award,
     patch: {
-      l2Lambda: 0.14,
-      learningRate: 0.0035,
-      calibrationMode: 'PLATT',
+      ...LOCKED_CORE_ML,
       minEvWin: 0.01,
       minEvPlace: 0.005,
       minEvExotic: 0.06,
       recommendationOpenness: 88,
+      minBetWinProb: 0,
       kellyFraction: 0.25,
-      maxStakePct: 0.03,
       stakeScalePct: 100,
-      maxRaceExposurePct: 0.07,
-      antiLateDriftFilter: false,
-      focusTopModelHighHit: false,
-      prioritizeHighHitFormats: true,
-      excludeUnpredictableRaces: true,
       dynamicBankrollCompounding: true,
-      enableHippodromeBias: true,
-      hippodromeBiasOnlyConfirmed: true,
-      enableEnsembleModel: true,
-      ensembleWeight: 0.20,
-      enablePariMutuelPoolModel: true,
-      enablePortfolioKelly: true,
-      enableRegimeFilter: true,
-      enableClvCalibration: true,
     },
     matches: (c) =>
-      c.focusTopModelHighHit !== true &&
-      c.antiLateDriftFilter !== true &&
-      Math.round(c.recommendationOpenness ?? 88) >= 85 &&
+      Math.round(c.recommendationOpenness ?? 88) >= 84 &&
       Math.round(c.recommendationOpenness ?? 88) <= 90 &&
-      Math.abs(c.kellyFraction - 0.25) < 0.01 &&
-      c.enableEnsembleModel !== false &&
-      c.enablePariMutuelPoolModel !== false &&
-      c.enablePortfolioKelly !== false &&
-      c.enableRegimeFilter !== false &&
-      c.enableClvCalibration !== false,
+      Math.abs(c.kellyFraction - 0.25) < 0.02 &&
+      Math.abs(c.minEvWin - 0.01) < 0.006,
   },
   {
     id: 'alpha',
-    label: 'Rendement Max',
-    badge: 'Alpha+',
-    description: 'Ouverture 92 %, seuils EV dynamiques et exposition 9 % BK pour maximiser le volume et le profit net.',
+    label: 'Rendement & Volume',
+    badge: 'Dynamique',
+    description: 'Ouverture 95 %, seuils EV abaissés et Kelly 30 % pour maximiser le nombre de paris et le gain net.',
     metricsHint: 'Volume & gain net max',
     icon: TrendingUp,
     patch: {
-      l2Lambda: 0.14,
-      learningRate: 0.0035,
-      calibrationMode: 'PLATT',
-      minEvWin: 0.008,
-      minEvPlace: 0.004,
+      ...LOCKED_CORE_ML,
+      minEvWin: 0.005,
+      minEvPlace: 0.005,
       minEvExotic: 0.05,
-      recommendationOpenness: 92,
-      kellyFraction: 0.3,
-      maxStakePct: 0.035,
+      recommendationOpenness: 95,
+      minBetWinProb: 0,
+      kellyFraction: 0.30,
       stakeScalePct: 100,
-      maxRaceExposurePct: 0.09,
-      antiLateDriftFilter: false,
-      focusTopModelHighHit: false,
-      prioritizeHighHitFormats: true,
-      excludeUnpredictableRaces: true,
       dynamicBankrollCompounding: true,
-      enableEnsembleModel: true,
-      ensembleWeight: 0.22,
-      enablePariMutuelPoolModel: true,
-      enablePortfolioKelly: true,
-      enableRegimeFilter: true,
-      enableClvCalibration: true,
     },
     matches: (c) =>
-      c.focusTopModelHighHit !== true &&
-      Math.round(c.recommendationOpenness ?? 88) >= 91 &&
-      c.kellyFraction >= 0.29 &&
-      (c.maxRaceExposurePct ?? 0.07) >= 0.085,
-  },
-  {
-    id: 'high_hit',
-    label: 'Haute Précision',
-    badge: 'Placé & N°1',
-    description: 'Priorité au Simple Placé et au cheval N°1 du modèle pour maximiser le taux de réussite.',
-    metricsHint: 'Taux de réussite maximal',
-    icon: Target,
-    patch: {
-      l2Lambda: 0.14,
-      learningRate: 0.0035,
-      calibrationMode: 'PLATT',
-      minEvWin: 0.012,
-      minEvPlace: 0.005,
-      minEvExotic: 0.06,
-      focusTopModelHighHit: true,
-      prioritizeHighHitFormats: true,
-      excludeUnpredictableRaces: true,
-      dynamicBankrollCompounding: true,
-      recommendationOpenness: 85,
-      kellyFraction: 0.25,
-      maxStakePct: 0.03,
-      stakeScalePct: 100,
-      maxRaceExposurePct: 0.07,
-      antiLateDriftFilter: false,
-      enableEnsembleModel: true,
-      ensembleWeight: 0.20,
-      enablePariMutuelPoolModel: true,
-      enablePortfolioKelly: true,
-      enableRegimeFilter: true,
-      enableClvCalibration: true,
-    },
-    matches: (c) => c.focusTopModelHighHit === true,
+      Math.round(c.recommendationOpenness ?? 88) >= 92 &&
+      c.kellyFraction >= 0.28,
   },
 ];
 
@@ -198,96 +123,16 @@ export function V3ProEnginePanel({
   onRecalculate,
   onOpenHippodromes,
 }: V3ProEnginePanelProps) {
-  const [expertOpen, setExpertOpen] = useState(false);
-
-  const enableEnsemble = config.enableEnsembleModel !== false;
-  const ensembleWeight =
-    typeof config.ensembleWeight === 'number' && Number.isFinite(config.ensembleWeight)
-      ? config.ensembleWeight
-      : 0.30;
-  const enablePoolModel = config.enablePariMutuelPoolModel !== false;
-  const enablePortfolioKelly = config.enablePortfolioKelly !== false;
-  const maxRaceExposurePct =
-    typeof config.maxRaceExposurePct === 'number' && Number.isFinite(config.maxRaceExposurePct)
-      ? config.maxRaceExposurePct
-      : 0.07;
-  const enableRegimeFilter = config.enableRegimeFilter !== false;
-  const enableClvCalibration = config.enableClvCalibration !== false;
-  const excludeUnpredictable = config.excludeUnpredictableRaces !== false;
   const dynamicCompounding = config.dynamicBankrollCompounding !== false;
-  const enableHippodromeBias = config.enableHippodromeBias !== false;
-  const hippodromeBiasOnlyConfirmed = config.hippodromeBiasOnlyConfirmed !== false;
-
-  const activeBlocks =
-    (enableEnsemble ? 1 : 0) +
-    (enablePoolModel ? 1 : 0) +
-    (enablePortfolioKelly ? 1 : 0) +
-    (enableRegimeFilter ? 1 : 0) +
-    (enableClvCalibration ? 1 : 0);
-
   const qh = summary.v3QuantHealth;
-  const hasUnrecalculatedV3Diff =
-    (config.enableEnsembleModel !== false) !== (summary.config.enableEnsembleModel !== false) ||
-    Math.abs((config.ensembleWeight ?? 0.30) - (summary.config.ensembleWeight ?? 0.30)) > 0.005 ||
-    (config.enablePariMutuelPoolModel !== false) !== (summary.config.enablePariMutuelPoolModel !== false) ||
-    (config.enablePortfolioKelly !== false) !== (summary.config.enablePortfolioKelly !== false) ||
-    Math.abs((config.maxRaceExposurePct ?? 0.07) - (summary.config.maxRaceExposurePct ?? 0.07)) > 0.004 ||
-    (config.enableRegimeFilter !== false) !== (summary.config.enableRegimeFilter !== false) ||
-    (config.enableClvCalibration !== false) !== (summary.config.enableClvCalibration !== false) ||
-    (config.excludeUnpredictableRaces !== false) !== (summary.config.excludeUnpredictableRaces !== false) ||
-    (config.dynamicBankrollCompounding !== false) !== (summary.config.dynamicBankrollCompounding !== false) ||
-    (config.enableHippodromeBias !== false) !== (summary.config.enableHippodromeBias !== false) ||
-    (config.hippodromeBiasOnlyConfirmed !== false) !== (summary.config.hippodromeBiasOnlyConfirmed !== false) ||
-    (config.focusTopModelHighHit === true) !== (summary.config.focusTopModelHighHit === true);
 
-  const blocks: Array<{
-    key: keyof EngineConfig;
-    num: string;
-    title: string;
-    subtitle: string;
-    enabled: boolean;
-  }> = [
-    {
-      key: 'enableEnsembleModel',
-      num: 'Bloc 1',
-      title: 'Ensembliste 24× + Elo + Rythme + Plackett-Luce',
-      subtitle:
-        'Combine 24 interactions non-linéaires, Elo chronologique des adversaires, scénario d’allure et classement 1er→2e→3e.',
-      enabled: enableEnsemble,
-    },
-    {
-      key: 'enablePariMutuelPoolModel',
-      num: 'Bloc 2',
-      title: 'Pari-Mutuel Henery + Arbitrage Rapports Probables',
-      subtitle:
-        'Exposants Placé par discipline, détection du flux Placé/Gagnant, arbitrage des masses exotiques et garde slippage.',
-      enabled: enablePoolModel,
-    },
-    {
-      key: 'enablePortfolioKelly',
-      num: 'Bloc 3',
-      title: 'Portfolio Kelly Conjoint + Dutching Pro 2 Chevaux',
-      subtitle:
-        'Réduit automatiquement les mises corrélées, active le dutching pro 2 chevaux si pertinent et freine en drawdown.',
-      enabled: enablePortfolioKelly,
-    },
-    {
-      key: 'enableRegimeFilter',
-      num: 'Bloc 4',
-      title: 'Filtre de Convergence Multi-Modèles',
-      subtitle:
-        'Exige l’alignement entre Fondamental pur, Linéaire et V3 Pro : surclasse les signaux convergents et filtre les divergences.',
-      enabled: enableRegimeFilter,
-    },
-    {
-      key: 'enableClvCalibration',
-      num: 'Bloc 5',
-      title: 'Calibration Favourite-Longshot & Suivi CLV',
-      subtitle:
-        'Corrige en continu la surconfiance par (discipline × tranche de cotes) et suit la valeur battant la cote de clôture.',
-      enabled: enableClvCalibration,
-    },
-  ];
+  const hasUnrecalculatedDiff =
+    Boolean(summary.recalibratedConfigDirty) ||
+    (config.dynamicBankrollCompounding !== false) !== (summary.config.dynamicBankrollCompounding !== false) ||
+    Math.abs((config.recommendationOpenness ?? 88) - (summary.config.recommendationOpenness ?? 88)) >= 1 ||
+    Math.abs(config.minEvWin - summary.config.minEvWin) >= 0.001 ||
+    Math.abs(config.minEvPlace - summary.config.minEvPlace) >= 0.001 ||
+    Math.abs(config.kellyFraction - summary.config.kellyFraction) >= 0.01;
 
   return (
     <section className="border border-teal-200 dark:border-teal-900/70 rounded-xl bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
@@ -300,35 +145,47 @@ export function V3ProEnginePanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Moteur Quantitatif V3 Pro — Pilotage Automatique
+                Moteur Quantitatif Prob QG — Cœur calibré en interne
               </h2>
               <span className="px-2 py-0.5 text-[11px] font-mono-num font-semibold rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-300/70 dark:border-teal-800">
-                {activeBlocks}/5 blocs actifs
+                Calibrage auto 2026
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              Toutes les règles professionnelles (Elo adversaires, flux Placé/Gagnant, rythme, arbitrage des masses, dutching 2 chevaux) tournent automatiquement en arrière-plan.
+              Les réglages mathématiques internes (L2, Platt, modèle de masse Placé, biais hippodrome, Portfolio Kelly) sont verrouillés sur leurs valeurs optimales pour éviter tout dérèglement.
             </p>
           </div>
         </div>
 
-        {hasUnrecalculatedV3Diff && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRecalculate}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md disabled:opacity-50 whitespace-nowrap cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-            Recalculer l’impact V3 Pro
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenHippodromes && (
+            <button
+              type="button"
+              onClick={onOpenHippodromes}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 border border-teal-300 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/60 whitespace-nowrap cursor-pointer"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              Audit Hippodromes
+            </button>
+          )}
+          {hasUnrecalculatedDiff && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRecalculate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+              Recalculer l’impact
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="p-5 space-y-5">
         {/* Quant Health KPI Strip */}
         {qh && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs font-mono-num">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs font-mono-num">
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
               <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">T-Stat ROI (OOS)</div>
               <div className="mt-0.5 flex items-baseline gap-1.5">
@@ -344,27 +201,33 @@ export function V3ProEnginePanel({
                   t = {qh.tStatRoi.toFixed(2)}
                 </span>
                 <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
-                  {qh.tStatRoi >= 3.0 ? 'p < 0.001' : qh.tStatRoi >= 1.96 ? 'p < 0.05' : 'échantillon'}
+                  {qh.tStatRoi >= 3.0 ? 'p < 0.001' : qh.tStatRoi >= 1.96 ? 'p < 0.05' : 'non signif. (<1.96)'}
                 </span>
               </div>
             </div>
 
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">CLV moyen (Beat SP)</div>
+              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">CLV moyen (T-5 vs SP)</div>
               <div className="mt-0.5 flex items-baseline gap-1.5">
-                <span
-                  className={`text-sm font-semibold ${
-                    (qh.avgClvPct ?? 0) >= 0
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  {(qh.avgClvPct ?? 0) >= 0 ? '+' : ''}
-                  {(qh.avgClvPct ?? 0).toFixed(1)} %
-                </span>
-                {(qh.clvSampleSize ?? 0) > 0 && (
-                  <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
-                    {(qh.beatSpRatePct ?? 0).toFixed(0)} % SP
+                {(qh.clvSampleSize ?? 0) > 0 ? (
+                  <>
+                    <span
+                      className={`text-sm font-semibold ${
+                        (qh.avgClvPct ?? 0) >= 0
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-amber-700 dark:text-amber-400'
+                      }`}
+                    >
+                      {(qh.avgClvPct ?? 0) >= 0 ? '+' : ''}
+                      {(qh.avgClvPct ?? 0).toFixed(1)} %
+                    </span>
+                    <span className="text-[10px] font-sans text-slate-500 dark:text-slate-400">
+                      {(qh.beatSpRatePct ?? 0).toFixed(0)} % SP (n={qh.clvSampleSize})
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-xs font-sans text-slate-500 dark:text-slate-400">
+                    — (en attente T-5 figés)
                   </span>
                 )}
               </div>
@@ -390,19 +253,9 @@ export function V3ProEnginePanel({
             </div>
 
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">Convergence Ensembliste</div>
+              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">Convergence Modèle</div>
               <div className="mt-0.5 text-sm font-semibold text-teal-700 dark:text-teal-400">
                 {qh.avgEnsembleAgreementPct.toFixed(1)} %
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3 py-2.5">
-              <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">Imprévisibles filtrées</div>
-              <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {qh.unpredictableRacesFiltered ?? 0}{' '}
-                <span className="text-[10px] font-sans font-normal text-slate-500 dark:text-slate-400">
-                  évitées
-                </span>
               </div>
             </div>
 
@@ -410,7 +263,7 @@ export function V3ProEnginePanel({
               <div className="text-[11px] font-sans text-slate-500 dark:text-slate-400">
                 {dynamicCompounding && typeof qh.compoundedFinalBankroll === 'number'
                   ? 'Bankroll capitalisée'
-                  : 'Courses protégées Kelly'}
+                  : 'Courses plafonnées Kelly'}
               </div>
               <div className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {dynamicCompounding && typeof qh.compoundedFinalBankroll === 'number' ? (
@@ -433,19 +286,19 @@ export function V3ProEnginePanel({
           </div>
         )}
 
-        {/* 4 One-Click Strategy Presets */}
+        {/* 3 One-Click Strategy Presets */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Choisir un style de jeu (1 clic)
+              Choisir un profil de jeu (1 clic)
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
               Sauvegarde cloud automatique
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {V3_PRESETS.map((preset) => {
               const Icon = preset.icon;
               const isActive = preset.matches(config);
@@ -490,244 +343,6 @@ export function V3ProEnginePanel({
               );
             })}
           </div>
-        </div>
-
-        {/* Simple 3-Card Pro Controls (including Hippodrome x Start-Type x Number Bias) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 border-t border-slate-200 dark:border-slate-800">
-          <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex flex-col justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Filter className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span>Écarter les courses imprévisibles</span>
-              </div>
-              <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                Filtre automatiquement les courses de 2 ans / inédits, les hippodromes à forte variance et les courses à gros prélèvement sans écart de cote.
-              </p>
-            </div>
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={excludeUnpredictable}
-                onClick={() =>
-                  onUpdateConfig((prev) => ({
-                    ...prev,
-                    excludeUnpredictableRaces: !(prev.excludeUnpredictableRaces !== false),
-                  }))
-                }
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md border shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
-                  excludeUnpredictable
-                    ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
-                    : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                }`}
-              >
-                {excludeUnpredictable ? 'Activé' : 'Désactivé'}
-              </button>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex flex-col justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span>Capitalisation dynamique (Compounding)</span>
-              </div>
-              <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                Recalcule les mises Kelly sur votre bankroll vivante (croissance composée en gains, frein automatique en baisse).
-              </p>
-            </div>
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                disabled={busy}
-                aria-pressed={dynamicCompounding}
-                onClick={() =>
-                  onUpdateConfig((prev) => ({
-                    ...prev,
-                    dynamicBankrollCompounding: !(prev.dynamicBankrollCompounding !== false),
-                  }))
-                }
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md border shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
-                  dynamicCompounding
-                    ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
-                    : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                }`}
-              >
-                {dynamicCompounding ? 'Activé' : 'Fixe'}
-              </button>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-lg border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/40 dark:bg-teal-950/20 flex flex-col justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                <span>Biais Hippodrome × Départ × Numéro</span>
-              </div>
-              <p className="text-[11px] leading-snug text-slate-600 dark:text-slate-400">
-                Applique un facteur bayésien sans fuite (&lt; Jour J) sur les numéros, stalles de corde et lignes Autostart favorisés par hippodrome.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {onOpenHippodromes && (
-                <button
-                  type="button"
-                  onClick={onOpenHippodromes}
-                  className="text-[11px] font-semibold text-teal-800 dark:text-teal-300 hover:underline cursor-pointer"
-                >
-                  Vérifier l’audit 2026 →
-                </button>
-              )}
-              <div className="flex items-center gap-1.5 ml-auto">
-                {enableHippodromeBias && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      onUpdateConfig((prev) => ({
-                        ...prev,
-                        hippodromeBiasOnlyConfirmed: !(prev.hippodromeBiasOnlyConfirmed !== false),
-                      }))
-                    }
-                    className="px-2 py-1.5 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
-                  >
-                    {hippodromeBiasOnlyConfirmed ? 'Strict p<0.05' : 'Étendu'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={enableHippodromeBias}
-                  onClick={() =>
-                    onUpdateConfig((prev) => ({
-                      ...prev,
-                      enableHippodromeBias: !(prev.enableHippodromeBias !== false),
-                    }))
-                  }
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md border shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
-                    enableHippodromeBias
-                      ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
-                      : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                  }`}
-                >
-                  {enableHippodromeBias ? 'Activé' : 'Désactivé'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Collapsible Expert Section: 5 Modular Block Toggles + 2 Precision Sliders */}
-        <div className="pt-1 border-t border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setExpertOpen((v) => !v)}
-            className="w-full flex items-center justify-between py-1.5 text-left cursor-pointer group"
-          >
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-400 group-hover:text-teal-700 dark:group-hover:text-teal-400 flex items-center gap-1.5 transition-colors">
-              <Sliders className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Réglages experts V3 Pro ({activeBlocks}/5 blocs · Ens {Math.round(ensembleWeight * 100)} % · Expo {(maxRaceExposurePct * 100).toFixed(1)} % BK)
-            </span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              {expertOpen ? 'Masquer' : 'Afficher'}
-              {expertOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </span>
-          </button>
-
-          {expertOpen && (
-            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {blocks.map((b) => (
-                <div
-                  key={b.key}
-                  className={`p-3 rounded-lg border transition-colors ${
-                    b.enabled
-                      ? 'border-teal-300/80 dark:border-teal-800 bg-teal-50/40 dark:bg-teal-950/20'
-                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 opacity-80'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-mono-num font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                        {b.num}
-                      </span>
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{b.title}</div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onUpdateConfig((prev) => ({ ...prev, [b.key]: !b.enabled }))}
-                      className={`px-2 py-0.5 text-[11px] font-semibold rounded border transition-colors cursor-pointer shrink-0 ${
-                        b.enabled
-                          ? 'bg-teal-700 text-white border-teal-700 hover:bg-teal-800'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {b.enabled ? 'Actif' : 'OFF'}
-                    </button>
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-400">{b.subtitle}</p>
-                </div>
-              ))}
-
-              {/* Precision Sliders Card */}
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30 space-y-3">
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">Poids Ensembliste (Bloc 1)</span>
-                    <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
-                      {Math.round(ensembleWeight * 100)} %
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={0.5}
-                    step={0.02}
-                    disabled={!enableEnsemble || busy}
-                    value={ensembleWeight}
-                    onChange={(e) =>
-                      onUpdateConfig((prev) => ({ ...prev, ensembleWeight: Number(Number(e.target.value).toFixed(2)) }))
-                    }
-                    className="w-full accent-teal-700 disabled:opacity-40"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono-num">
-                    <span>0 % (Linéaire)</span>
-                    <span>22 % (Optimal)</span>
-                    <span>50 % (Fort)</span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">Exposition max / course (Bloc 3)</span>
-                    <span className="font-mono-num font-semibold text-teal-700 dark:text-teal-400">
-                      {(maxRaceExposurePct * 100).toFixed(1)} % BK
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.02}
-                    max={0.15}
-                    step={0.005}
-                    disabled={!enablePortfolioKelly || busy}
-                    value={maxRaceExposurePct}
-                    onChange={(e) =>
-                      onUpdateConfig((prev) => ({
-                        ...prev,
-                        maxRaceExposurePct: Number(Number(e.target.value).toFixed(3)),
-                      }))
-                    }
-                    className="w-full accent-teal-700 disabled:opacity-40"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono-num">
-                    <span>2 % (Très prudent)</span>
-                    <span>7 % (Défaut)</span>
-                    <span>15 % (Large)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </section>

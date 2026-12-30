@@ -41,7 +41,13 @@ function normalizePmuDiscipline(raw: unknown): Discipline {
 
 function normalizeShoeing(raw: unknown): string {
   const up = String(raw || '').trim().toUpperCase();
-  if (up.includes('QUATRE') || up === 'D4') return 'D4';
+  if (
+    up === 'D4' ||
+    up.includes('QUATRE') ||
+    (up.includes('ANTERIEURS') && up.includes('POSTERIEURS'))
+  ) {
+    return 'D4';
+  }
   if (up.includes('ANTERIEURS') || up === 'DA') return 'DA';
   if (up.includes('POSTERIEURS') || up === 'DP') return 'DP';
   return 'F';
@@ -318,7 +324,10 @@ function parseDefinitivePayoutsPayload(json: any): RawRaceRealPayouts | undefine
   let hasAny = false;
 
   for (const blk of blocks) {
-    const typePari = String(blk?.typePari || '').trim().toUpperCase();
+    const typePari = String(blk?.typePari || '')
+      .trim()
+      .toUpperCase()
+      .replace(/^E_/, '');
     const rapports: any[] = Array.isArray(blk?.rapports) ? blk.rapports : [];
     for (const rp of rapports) {
       const divCents = Number(rp?.dividendePourUnEuro ?? rp?.dividende);
@@ -401,8 +410,9 @@ async function fetchDefinitivePayouts(
   ddmmyyyy: string,
   rNum: number,
   cNum: number,
+  pool: PmuPool = 'OFFLINE',
 ): Promise<RawRaceRealPayouts | undefined> {
-  const json = await fetchJsonSafe(pmuUrl(`/${ddmmyyyy}/R${rNum}/C${cNum}/rapports-definitifs`, 'OFFLINE'));
+  const json = await fetchJsonSafe(pmuUrl(`/${ddmmyyyy}/R${rNum}/C${cNum}/rapports-definitifs`, pool));
   return json ? parseDefinitivePayoutsPayload(json) : undefined;
 }
 
@@ -513,6 +523,10 @@ export function mergeCachedPmuRacesIntoDataset(dataset: LoadedDataset): number {
           existing.realPayouts = cr.realPayouts;
           changedExisting = true;
         }
+        if (cr.realPayoutsInternet && !existing.realPayoutsInternet) {
+          existing.realPayoutsInternet = cr.realPayoutsInternet;
+          changedExisting = true;
+        }
         for (const ru of existing.runners) {
           const cachedRu = cr.runners.find((o) => o.numPmu === ru.numPmu);
           if (!cachedRu) continue;
@@ -585,6 +599,141 @@ export function mergeCachedPmuRacesIntoDataset(dataset: LoadedDataset): number {
   return merged;
 }
 
+/**
+ * Merges finished races restored from Cloud Firestore daily archives into the in-memory dataset
+ * and persists them to the local live cache, preserving richer pre-start odds and real payouts.
+ */
+export function mergeRestoredRacesIntoDataset(
+  dataset: LoadedDataset,
+  incomingRaces: RawRace[],
+): { added: number; upgraded: number } {
+  if (!Array.isArray(incomingRaces) || incomingRaces.length === 0) {
+    return { added: 0, upgraded: 0 };
+  }
+  const byKey = new Map<string, number>();
+  let maxRaceId = 0;
+  dataset.races.forEach((r, idx) => {
+    byKey.set(r.raceKey, idx);
+    if (r.raceId > maxRaceId) maxRaceId = r.raceId;
+  });
+
+  const cacheMap = new Map<string, RawRace>();
+  for (const cr of loadPmuCache('OFFLINE')) cacheMap.set(cr.raceKey, cr);
+
+  let added = 0;
+  let upgraded = 0;
+
+  for (const cr of incomingRaces) {
+    if (!cr || !cr.raceKey || !cr.isFinished || !Array.isArray(cr.runners) || cr.runners.length < 2) continue;
+    const idx = byKey.get(cr.raceKey);
+    if (idx !== undefined) {
+      const existing = dataset.races[idx];
+      if (!existing.isFinished) {
+        const mergedRace: RawRace = {
+          ...cr,
+          raceId: existing.raceId,
+          runners: cr.runners.map((ru) => {
+            const old = existing.runners.find((o) => o.numPmu === ru.numPmu);
+            return old
+              ? {
+                  ...ru,
+                  runnerId: old.runnerId,
+                  morningOdds: ru.morningOdds > 1.01 ? ru.morningOdds : old.morningOdds,
+                  t30Odds: ru.t30Odds > 1.01 ? ru.t30Odds : old.t30Odds,
+                  t5Odds: ru.t5Odds > 1.01 ? ru.t5Odds : old.t5Odds,
+                }
+              : ru;
+          }),
+        };
+        dataset.races[idx] = mergedRace;
+        cacheMap.set(cr.raceKey, mergedRace);
+        upgraded++;
+      } else {
+        let changedExisting = false;
+        if (cr.realPayouts && !existing.realPayouts) {
+          existing.realPayouts = cr.realPayouts;
+          changedExisting = true;
+        }
+        if (cr.realPayoutsInternet && !existing.realPayoutsInternet) {
+          existing.realPayoutsInternet = cr.realPayoutsInternet;
+          changedExisting = true;
+        }
+        for (const ru of existing.runners) {
+          const restoredRu = cr.runners.find((o) => o.numPmu === ru.numPmu);
+          if (!restoredRu) continue;
+          if (restoredRu.t5Odds > 1.01 && ru.t5Odds <= 1.01) {
+            ru.t5Odds = restoredRu.t5Odds;
+            changedExisting = true;
+          }
+          if (restoredRu.t30Odds > 1.01 && ru.t30Odds <= 1.01) {
+            ru.t30Odds = restoredRu.t30Odds;
+            changedExisting = true;
+          }
+          if (restoredRu.morningOdds > 1.01 && ru.morningOdds <= 1.01) {
+            ru.morningOdds = restoredRu.morningOdds;
+            changedExisting = true;
+          }
+        }
+        if (changedExisting) {
+          cacheMap.set(cr.raceKey, existing);
+          upgraded++;
+        }
+      }
+    } else {
+      maxRaceId++;
+      const nextRace: RawRace = {
+        ...cr,
+        raceId: maxRaceId,
+      };
+      dataset.races.push(nextRace);
+      byKey.set(cr.raceKey, dataset.races.length - 1);
+      cacheMap.set(cr.raceKey, nextRace);
+      added++;
+    }
+  }
+
+  if (added > 0 || upgraded > 0) {
+    recomputeDatasetMeta(dataset);
+    savePmuCache(Array.from(cacheMap.values()));
+  }
+  return { added, upgraded };
+}
+
+// Track past dates already queried on PMU API that returned zero PMU+ meetings so catch-up never loops infinitely
+const emptyPmuDatesCache = new Set<string>();
+
+function addIsoDays(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function listMissingPastDates(dataset: LoadedDataset, todayParis: string): string[] {
+  const floorBase = dataset.baseArchiveEndDate || dataset.dateEnd || '';
+  if (!floorBase || !/^\d{4}-\d{2}-\d{2}$/.test(floorBase)) return [];
+  const startDate = addIsoDays(floorBase, 1);
+  if (startDate >= todayParis) return [];
+
+  const existingDates = new Set<string>();
+  for (const r of dataset.races) {
+    if (r.raceDate >= startDate && r.raceDate < todayParis) {
+      existingDates.add(r.raceDate);
+    }
+  }
+
+  const missing: string[] = [];
+  let cursor = startDate;
+  let guard = 0;
+  while (cursor < todayParis && guard < 540) {
+    if (!existingDates.has(cursor) && !emptyPmuDatesCache.has(cursor)) {
+      missing.push(cursor);
+    }
+    cursor = addIsoDays(cursor, 1);
+    guard++;
+  }
+  return missing;
+}
+
 async function fetchJsonSafe(url: string): Promise<any | null> {
   try {
     const res = await fetch(url, {
@@ -618,6 +767,7 @@ export interface PmuSyncResult {
   updatedTodayOddsRaces: number;
   newPastFinishes: number;
   newlyFinishedToday: number;
+  remainingMissingPastDays: number;
   syncedDates: string[];
   syncedAt: string;
 }
@@ -653,6 +803,7 @@ function hasRawRaceChanged(prev: RawRace, next: RawRace): boolean {
     }
   }
   if (!prev.realPayouts && next.realPayouts) return true;
+  if (!prev.realPayoutsInternet && next.realPayoutsInternet) return true;
   return false;
 }
 
@@ -662,24 +813,23 @@ export async function syncPmuWithDataset(
 ): Promise<PmuSyncResult> {
   const todayParis = getParisTodayDate();
   const yesterdayParis = getParisDateOffset(-1);
-  const lookbackStart = getParisDateOffset(-14);
+  const lookbackStart = getParisDateOffset(-30);
 
   const datesSetToSync = new Set<string>();
-  // 1. Any past date within the last 14 days that still has unfinished races (waiting on ARRIVEE_DEFINITIVE / FIN_COURSE)
+  // 1. Any past date within the last 30 days that still has unfinished races (waiting on ARRIVEE_DEFINITIVE / FIN_COURSE)
   for (const r of dataset.races) {
     if (r.raceDate >= lookbackStart && r.raceDate < todayParis && !r.isFinished) {
       datesSetToSync.add(r.raceDate);
     }
   }
-  // 2. Any missing calendar day between recent dataset end (up to 7 days back) and today
-  const gapFloor = getParisDateOffset(-7);
-  for (let delta = -7; delta < 0; delta++) {
-    const d = getParisDateOffset(delta);
-    if (d >= gapFloor && (!dataset.dateEnd || d >= dataset.dateEnd) && !dataset.races.some((r) => r.raceDate === d)) {
-      datesSetToSync.add(d);
-    }
+  // 2. Unlimited automatic catch-up of EVERY missing calendar day since baseArchiveEndDate (batched 6 days/cycle, newest first)
+  const allMissingPastDates = listMissingPastDates(dataset, todayParis);
+  const MAX_PAST_GAP_BATCH = 6;
+  const missingBatch = allMissingPastDates.slice(-MAX_PAST_GAP_BATCH);
+  for (const d of missingBatch) {
+    datesSetToSync.add(d);
   }
-  if (!dataset.races.some((r) => r.raceDate === yesterdayParis)) {
+  if (!dataset.races.some((r) => r.raceDate === yesterdayParis) && !emptyPmuDatesCache.has(yesterdayParis)) {
     datesSetToSync.add(yesterdayParis);
   }
   datesSetToSync.add(todayParis);
@@ -713,7 +863,13 @@ export async function syncPmuWithDataset(
     const ddmmyyyy = isoToPmuDate(isoDate);
     const prog = await fetchJsonSafe(pmuUrl(`/${ddmmyyyy}`, 'OFFLINE'));
     const reunions: any[] = prog?.programme?.reunions || [];
-    if (reunions.length === 0) continue;
+    if (reunions.length === 0) {
+      // Only mark a past date as empty if the API actually responded (non-null JSON) with 0 reunions
+      if (prog !== null && isoDate < todayParis) {
+        emptyPmuDatesCache.add(isoDate);
+      }
+      continue;
+    }
     syncedDates.push(isoDate);
 
     // Track exact set of PMU+ course keys for this date so non-PMU+ (exclusive e-PMU) races are excluded
@@ -777,7 +933,11 @@ export async function syncPmuWithDataset(
         // Never alter results on a race that already reached ARRIVEE_DEFINITIVE,
         // except lightweight one-shot backfill of official settled PMU dividends when missing
         if (existingRace && existingRace.isFinished) {
-          if (isoDate >= lookbackStart && !existingRace.realPayouts && toBackfillPayouts.length < 36) {
+          if (
+            isoDate >= lookbackStart &&
+            (!existingRace.realPayouts || !existingRace.realPayoutsInternet) &&
+            toBackfillPayouts.length < 36
+          ) {
             toBackfillPayouts.push(existingRace);
           }
           continue;
@@ -820,13 +980,24 @@ export async function syncPmuWithDataset(
 
     if (toBackfillPayouts.length > 0) {
       await mapWithConcurrency(toBackfillPayouts, 6, async (finishedRace) => {
-        const payouts = await fetchDefinitivePayouts(
-          ddmmyyyy,
-          finishedRace.reunionNum,
-          finishedRace.courseNum,
-        );
-        if (payouts) {
-          finishedRace.realPayouts = payouts;
+        const [payoutsOff, payoutsNet] = await Promise.all([
+          finishedRace.realPayouts
+            ? Promise.resolve(undefined)
+            : fetchDefinitivePayouts(ddmmyyyy, finishedRace.reunionNum, finishedRace.courseNum, 'OFFLINE'),
+          finishedRace.realPayoutsInternet
+            ? Promise.resolve(undefined)
+            : fetchDefinitivePayouts(ddmmyyyy, finishedRace.reunionNum, finishedRace.courseNum, 'INTERNET'),
+        ]);
+        let changedPayouts = false;
+        if (payoutsOff) {
+          finishedRace.realPayouts = payoutsOff;
+          changedPayouts = true;
+        }
+        if (payoutsNet) {
+          finishedRace.realPayoutsInternet = payoutsNet;
+          changedPayouts = true;
+        }
+        if (changedPayouts) {
           updatedRaces++;
           updatedPastRaces++;
           touchedRacesForCache.set(finishedRace.raceKey, finishedRace);
@@ -839,14 +1010,17 @@ export async function syncPmuWithDataset(
       const rNum = Number(reunion.numOfficiel) || 1;
       const cNum = Number(course.numOrdre) || 1;
       const estRunnersCount = Number(course.nombreDeclaresPartants) || existingRace?.runnersCount || 12;
-      const [pJson, pInternetJson, poolCombis, settledPayouts] = await Promise.all([
+      const [pJson, pInternetJson, poolCombis, settledPayouts, settledPayoutsInternet] = await Promise.all([
         fetchJsonSafe(pmuUrl(`/${ddmmyyyy}/R${rNum}/C${cNum}/participants`, 'OFFLINE')),
         fetchJsonSafe(pmuUrl(`/${ddmmyyyy}/R${rNum}/C${cNum}/participants`, 'INTERNET')),
         isoDate === todayParis && !isFinished
           ? fetchLivePoolCombis(ddmmyyyy, rNum, cNum, estRunnersCount)
           : Promise.resolve(null),
         isFinished
-          ? fetchDefinitivePayouts(ddmmyyyy, rNum, cNum)
+          ? fetchDefinitivePayouts(ddmmyyyy, rNum, cNum, 'OFFLINE')
+          : Promise.resolve(undefined),
+        isFinished
+          ? fetchDefinitivePayouts(ddmmyyyy, rNum, cNum, 'INTERNET')
           : Promise.resolve(undefined),
       ]);
       const rawParticipants: any[] = Array.isArray(pJson?.participants) ? pJson.participants : [];
@@ -886,16 +1060,26 @@ export async function syncPmuWithDataset(
               const morningOdds = resetOdds
                 ? (refOdds ?? currentOdds)
                 : (refOdds ?? prev?.morningOdds ?? currentOdds);
+              const hasPrevT30 = Boolean(
+                !resetOdds && prev?.t30Odds && prev.t30Odds > 1.01 && Math.abs(prev.t30Odds - morningOdds) > 0.005,
+              );
+              const hasPrevT5 = Boolean(
+                !resetOdds && prev?.t5Odds && prev.t5Odds > 1.01 && Math.abs(prev.t5Odds - morningOdds) > 0.005,
+              );
               const t30Odds = resetOdds
                 ? currentOdds
                 : minsToStart !== null && minsToStart > 30
                   ? currentOdds
-                  : (prev?.t30Odds ?? refOdds ?? currentOdds);
+                  : hasPrevT30
+                    ? prev!.t30Odds
+                    : (refOdds ?? currentOdds);
               const t5Odds = resetOdds
                 ? currentOdds
                 : minsToStart !== null && minsToStart > 5
                   ? currentOdds
-                  : (prev?.t5Odds ?? t30Odds);
+                  : hasPrevT5
+                    ? prev!.t5Odds
+                    : currentOdds;
               const posFromOrder = isFinished ? officialOrder.indexOf(numPmu) : -1;
               const pFinish = Number(p.ordreArrivee);
               const finishPosition = isFinished
@@ -940,9 +1124,15 @@ export async function syncPmuWithDataset(
                 sex: normalizeSex(p.sexe || prev?.sex),
                 musique: String(p.musique ?? prev?.musique ?? ''),
                 earnings,
-                racesCount: Number(p.nombreCourses) ?? prev?.racesCount ?? 0,
-                winsCount: Number(p.nombreVictoires) ?? prev?.winsCount ?? 0,
-                placesCount: Number(p.nombrePlaces) ?? prev?.placesCount ?? 0,
+                racesCount: Number.isFinite(Number(p.nombreCourses))
+                  ? Number(p.nombreCourses)
+                  : (prev?.racesCount ?? 0),
+                winsCount: Number.isFinite(Number(p.nombreVictoires))
+                  ? Number(p.nombreVictoires)
+                  : (prev?.winsCount ?? 0),
+                placesCount: Number.isFinite(Number(p.nombrePlaces))
+                  ? Number(p.nombrePlaces)
+                  : (prev?.placesCount ?? 0),
                 shoeing: normalizeShoeing(p.deferre || prev?.shoeing),
                 blinkers: normalizeBlinkers(p.oeilleres || prev?.blinkers),
                 jockeyDriver: String(p.driver || p.jockey || prev?.jockeyDriver || 'Inconnu').trim(),
@@ -1026,6 +1216,7 @@ export async function syncPmuWithDataset(
         runners,
         livePoolCombis: poolCombis?.livePoolCombis ?? existingRace?.livePoolCombis,
         realPayouts: settledPayouts ?? existingRace?.realPayouts,
+        realPayoutsInternet: settledPayoutsInternet ?? existingRace?.realPayoutsInternet,
       };
 
       if (existingIdx !== undefined && existingRace) {
@@ -1056,6 +1247,8 @@ export async function syncPmuWithDataset(
     savePmuCache(Array.from(touchedRacesForCache.values()));
   }
 
+  const remainingMissingPastDays = listMissingPastDates(dataset, todayParis).length;
+
   return {
     addedRaces,
     updatedRaces,
@@ -1063,6 +1256,7 @@ export async function syncPmuWithDataset(
     updatedTodayOddsRaces,
     newPastFinishes,
     newlyFinishedToday,
+    remainingMissingPastDays,
     syncedDates,
     syncedAt: new Date().toISOString(),
   };
@@ -1263,9 +1457,19 @@ export async function syncLiveOddsForRace(race: RawRace, persistCache = true): P
   }
 
   let settledPayouts: RawRaceRealPayouts | undefined;
-  if (newlyFinished || (nowFinished && !race.realPayouts)) {
-    settledPayouts = await fetchDefinitivePayouts(ddmmyyyy, race.reunionNum, race.courseNum);
-    if (settledPayouts) oddsOrFieldsChanged = true;
+  let settledPayoutsInternet: RawRaceRealPayouts | undefined;
+  if (newlyFinished || (nowFinished && (!race.realPayouts || !race.realPayoutsInternet))) {
+    const [pOff, pNet] = await Promise.all([
+      newlyFinished || !race.realPayouts
+        ? fetchDefinitivePayouts(ddmmyyyy, race.reunionNum, race.courseNum, 'OFFLINE')
+        : Promise.resolve(undefined),
+      newlyFinished || !race.realPayoutsInternet
+        ? fetchDefinitivePayouts(ddmmyyyy, race.reunionNum, race.courseNum, 'INTERNET')
+        : Promise.resolve(undefined),
+    ]);
+    settledPayouts = pOff;
+    settledPayoutsInternet = pNet;
+    if (settledPayouts || settledPayoutsInternet) oddsOrFieldsChanged = true;
   }
 
   if (oddsOrFieldsChanged) {
@@ -1278,6 +1482,9 @@ export async function syncLiveOddsForRace(race: RawRace, persistCache = true): P
     }
     if (settledPayouts) {
       race.realPayouts = settledPayouts;
+    }
+    if (settledPayoutsInternet) {
+      race.realPayoutsInternet = settledPayoutsInternet;
     }
     if (nowFinished && derivedOrder.length >= 2) {
       race.officialOrder = derivedOrder;

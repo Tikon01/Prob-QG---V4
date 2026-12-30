@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Prob QG — Pronostics PMU",
-  "short_name": "Prob QG",
+  "name": "Prob QG - V4 — Pronostics PMU",
+  "short_name": "Prob QG - V4",
   "description": "Analyse quantitative PMU Walk-Forward et alertes paris avant départ.",
   "start_url": "/",
   "scope": "/",

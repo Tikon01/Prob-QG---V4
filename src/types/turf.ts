@@ -524,6 +524,7 @@ export interface TrackRecordSummary {
   configPersisted?: boolean;
   configUserCustomized?: boolean;
   configSavedAt?: string | null;
+  recalibratedConfigDirty?: boolean;
   headline: {
     legacyBrier: number;
     v2RawBrierWin: number;
@@ -546,6 +547,11 @@ export interface TrackRecordSummary {
     v2CalHitRatePct?: number;
     racesPerDay?: number;
     betsPerDay?: number;
+    liveRacesPerDay?: number;
+    liveBetsPerDay?: number;
+    liveDaysCount?: number;
+    todayPlayedRaces?: number;
+    todayBetsCount?: number;
     sharpeRatio: number;
     maxDrawdownPct: number;
   };
@@ -597,6 +603,7 @@ export interface SimulationBet {
   kellyRecommended: number;
   isRecommended?: boolean;
   autoPlaced?: boolean;
+  isPostStartTest?: boolean;
   status: 'PENDING' | 'WON' | 'LOST';
   winRank?: string | null;
   payoutReturn: number;

@@ -21,6 +21,8 @@ import {
 import type { EngineConfig, RaceFiltersState, TrackRecordSummary } from './types/turf';
 import {
   type AuthSessionResponse,
+  fetchArchiveDaysMeta,
+  fetchArchiveDaysPayloads,
   fetchAuthStatus,
   fetchHealth,
   fetchSimulationBets,
@@ -38,6 +40,7 @@ import {
   onSimulationMutation,
   recalibrateEngine,
   recordLocalDeletedBetIds,
+  restoreArchiveDaysToServer,
   restoreSimulationBets,
   saveEngineConfig,
   saveLocalEngineConfig,
@@ -54,6 +57,7 @@ import {
   saveEngineSettingsToCloud,
   signInWithGoogleCloud,
   signOutFromGoogleCloud,
+  syncRaceArchiveDaysWithCloud,
   syncSimulationBetsToCloud,
 } from './lib/firestoreSync';
 import { AuthGateView, ManageAccountsModal } from './components/AuthGateView';
@@ -215,6 +219,30 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  const syncRaceArchiveWithCloud = useCallback(async (user: User) => {
+    try {
+      const meta = await fetchArchiveDaysMeta();
+      const result = await syncRaceArchiveDaysWithCloud(
+        user,
+        meta.days,
+        async (dates) => {
+          const res = await fetchArchiveDaysPayloads(dates);
+          return res.days;
+        },
+        async (days) => {
+          const res = await restoreArchiveDaysToServer(days);
+          if (res.summary) {
+            setSummary(res.summary);
+          }
+        },
+      );
+      return result;
+    } catch (err) {
+      console.error('Firestore race archive sync error:', err);
+      return null;
+    }
+  }, []);
+
   const syncWithCloudWorkspace = useCallback(
     async (user: User, notify = false) => {
       const currentSummary = summaryRef.current;
@@ -317,10 +345,17 @@ export default function App() {
         } else {
           await syncSimulationBetsToCloud(user, mergedBets, effectiveResetIso);
         }
+
+        const archiveSync = await syncRaceArchiveWithCloud(user);
+
         setLastCloudSyncAt(new Date().toISOString());
         setSyncVersion((v) => v + 1);
         if (notify) {
-          showToast('Données synchronisées avec Cloud Firestore.');
+          const archiveNote =
+            archiveSync && (archiveSync.restoredDays > 0 || archiveSync.backedUpDays > 0)
+              ? ` · Archive courses : ${archiveSync.restoredDays} j restauré(s), ${archiveSync.backedUpDays} j sauvegardé(s).`
+              : '';
+          showToast(`Données synchronisées avec Cloud Firestore.${archiveNote}`);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Erreur de synchronisation Cloud Firestore.';
@@ -331,7 +366,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [showToast],
+    [showToast, syncRaceArchiveWithCloud],
   );
 
   const handleConnectFirestore = useCallback(async () => {
@@ -401,6 +436,14 @@ export default function App() {
         const ts = res.syncStats?.syncedAt || res.summary.datasetStats.lastSyncedAt || new Date().toISOString();
         setLastSyncedAt(ts);
         setSyncVersion((v) => v + 1);
+        if (firebaseUser) {
+          void syncRaceArchiveWithCloud(firebaseUser).then((res) => {
+            if (res && (res.restoredDays > 0 || res.backedUpDays > 0)) {
+              setLastCloudSyncAt(new Date().toISOString());
+              setSyncVersion((v) => v + 1);
+            }
+          });
+        }
         if (!silent) {
           const st = res.syncStats;
           showToast(
@@ -417,7 +460,7 @@ export default function App() {
         setIsSyncingPmu(false);
       }
     },
-    [showToast],
+    [firebaseUser, showToast, syncRaceArchiveWithCloud],
   );
 
   useEffect(() => {
@@ -832,7 +875,7 @@ export default function App() {
       <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen">
         <div className="h-14 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
           <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            Prob QG
+            Prob QG - V4
           </span>
         </div>
 
@@ -991,7 +1034,7 @@ export default function App() {
           />
           <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display text-base font-bold text-slate-900 dark:text-slate-100">Prob QG</span>
+              <span className="font-display text-base font-bold text-slate-900 dark:text-slate-100">Prob QG - V4</span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -1113,7 +1156,7 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400 truncate">
-              <span className="font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">Prob QG</span>
+              <span className="font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">Prob QG - V4</span>
               <span aria-hidden="true">/</span>
               <span className="truncate">{currentNav.label}</span>
             </div>
@@ -1218,7 +1261,7 @@ export default function App() {
         onUpdated={(next) => {
           setAuthUser(next.username);
           if (next.usernames) setAuthUsernames(next.usernames);
-          showToast('Les 2 identifiants et mots de passe Prob QG ont été mis à jour.');
+          showToast('Les 2 identifiants et mots de passe Prob QG - V4 ont été mis à jour.');
         }}
       />
 

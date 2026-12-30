@@ -50,6 +50,26 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidEngineFinancialOpt(data) {
+      let ss = data.get('stakeScalePct', 100);
+      let db = data.get('dailyBudgetPct', 0.15);
+      let ds = data.get('dailyStopLossPct', 0.1);
+      let ls = data.get('autoValidateLeadSeconds', 60);
+      let md = data.get('maxDailyAutoStakeEur', 0);
+      let al = data.get('autoLossLimitPct', 0);
+      let me = data.get('maxRaceExposurePct', 0.07);
+      let topic = data.get('notifyNtfyTopic', '');
+      return ss is number && ss >= 0 && ss <= 300
+        && db is number && db > 0 && db <= 1
+        && ds is number && ds > 0 && ds <= 1
+        && ls is number && ls >= 60 && ls <= 120
+        && md is number && md >= 0 && md <= 10000
+        && al is number && al >= 0 && al <= 0.8
+        && me is number && me >= 0.02 && me <= 0.15
+        && topic is string && topic.size() <= 64
+        && (topic == '' || topic.matches('^[a-zA-Z0-9_\\-]{6,64}$'));
+    }
+
     function isValidEngineSettings(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'l2Lambda', 'learningRate', 'calibrationMode', 'kellyFraction',
@@ -85,7 +105,6 @@ service cloud.firestore {
         && data.minEvExotic is number && data.minEvExotic >= -0.5 && data.minEvExotic <= 2
         && data.maxStakePct is number && data.maxStakePct > 0 && data.maxStakePct <= 0.5
         && data.bankroll is number && data.bankroll >= 50 && data.bankroll <= 10000000
-        && (!('stakeScalePct' in data) || (data.stakeScalePct is number && data.stakeScalePct >= 0 && data.stakeScalePct <= 300))
         && data.enabledFormats is list
         && data.enabledFormats.size() >= 1
         && data.enabledFormats.size() <= 14
@@ -95,38 +114,32 @@ service cloud.firestore {
           'COUPLE_ORDRE', 'DEUX_SUR_QUATRE', 'TRIO', 'TRIO_ORDRE',
           'TIERCE', 'QUARTE_PLUS', 'SUPER4', 'MULTI', 'PICK5', 'QUINTE'
         ])
-        && (!('recommendationOpenness' in data) || (data.recommendationOpenness is number && data.recommendationOpenness >= 0 && data.recommendationOpenness <= 100))
-        && (!('minBetWinProb' in data) || (data.minBetWinProb is number && data.minBetWinProb >= 0 && data.minBetWinProb <= 0.75))
-        && (!('multiBetMode' in data) || data.multiBetMode in ['CONSERVATIVE', 'BALANCED', 'AGGRESSIVE'])
-        && (!('dutchingMaxRunners' in data) || data.dutchingMaxRunners in [2, 3])
-        && (!('champReduitMaxAssoc' in data) || data.champReduitMaxAssoc in [2, 3, 4])
-        && (!('minScenarioHitProb' in data) || (data.minScenarioHitProb is number && data.minScenarioHitProb >= 0 && data.minScenarioHitProb <= 1))
-        && (!('dailyBudgetPct' in data) || (data.dailyBudgetPct is number && data.dailyBudgetPct > 0 && data.dailyBudgetPct <= 1))
-        && (!('dailyStopLossPct' in data) || (data.dailyStopLossPct is number && data.dailyStopLossPct > 0 && data.dailyStopLossPct <= 1))
-        && (!('preferFlexi' in data) || data.preferFlexi is bool)
-        && (!('autoValidatePreStart' in data) || data.autoValidatePreStart is bool)
-        && (!('autoValidateLeadSeconds' in data) || (data.autoValidateLeadSeconds is number && data.autoValidateLeadSeconds >= 60 && data.autoValidateLeadSeconds <= 120))
-        && (!('maxDailyAutoStakeEur' in data) || (data.maxDailyAutoStakeEur is number && data.maxDailyAutoStakeEur >= 0 && data.maxDailyAutoStakeEur <= 10000))
-        && (!('autoLossLimitPct' in data) || (data.autoLossLimitPct is number && data.autoLossLimitPct >= 0 && data.autoLossLimitPct <= 0.8))
-        && (!('notifyNtfyEnabled' in data) || data.notifyNtfyEnabled is bool)
-        && (!('notifyNtfyTopic' in data) || (data.notifyNtfyTopic is string && data.notifyNtfyTopic.size() <= 64 && data.notifyNtfyTopic.matches('^$|^[a-zA-Z0-9_\\-]{6,64}$')))
-        && (!('prioritizeHighHitFormats' in data) || data.prioritizeHighHitFormats is bool)
-        && (!('focusTopModelHighHit' in data) || data.focusTopModelHighHit is bool)
-        && (!('antiLateDriftFilter' in data) || data.antiLateDriftFilter is bool)
-        && (!('targetRacesPerDay' in data) || (data.targetRacesPerDay is number && data.targetRacesPerDay >= 0 && data.targetRacesPerDay <= 30))
-        && (!('excludeForeignRaces' in data) || data.excludeForeignRaces is bool)
-        && (!('includeOfflinePmu' in data) || data.includeOfflinePmu is bool)
-        && (!('enableEnsembleModel' in data) || data.enableEnsembleModel is bool)
-        && (!('ensembleWeight' in data) || (data.ensembleWeight is number && data.ensembleWeight >= 0 && data.ensembleWeight <= 0.5))
-        && (!('enablePariMutuelPoolModel' in data) || data.enablePariMutuelPoolModel is bool)
-        && (!('enablePortfolioKelly' in data) || data.enablePortfolioKelly is bool)
-        && (!('maxRaceExposurePct' in data) || (data.maxRaceExposurePct is number && data.maxRaceExposurePct >= 0.02 && data.maxRaceExposurePct <= 0.15))
-        && (!('enableRegimeFilter' in data) || data.enableRegimeFilter is bool)
-        && (!('enableClvCalibration' in data) || data.enableClvCalibration is bool)
-        && (!('excludeUnpredictableRaces' in data) || data.excludeUnpredictableRaces is bool)
-        && (!('dynamicBankrollCompounding' in data) || data.dynamicBankrollCompounding is bool)
-        && (!('enableHippodromeBias' in data) || data.enableHippodromeBias is bool)
-        && (!('hippodromeBiasOnlyConfirmed' in data) || data.hippodromeBiasOnlyConfirmed is bool)
+        && isValidEngineFinancialOpt(data)
+        && data.get('recommendationOpenness', 50) is number
+        && data.get('minBetWinProb', 0) is number
+        && data.get('minScenarioHitProb', 0.2) is number
+        && data.get('targetRacesPerDay', 0) is number
+        && data.get('ensembleWeight', 0.2) is number
+        && data.get('multiBetMode', 'BALANCED') in ['CONSERVATIVE', 'BALANCED', 'AGGRESSIVE']
+        && data.get('dutchingMaxRunners', 2) in [2, 3]
+        && data.get('champReduitMaxAssoc', 2) in [2, 3, 4]
+        && data.get('preferFlexi', false) is bool
+        && data.get('autoValidatePreStart', false) is bool
+        && data.get('notifyNtfyEnabled', false) is bool
+        && data.get('prioritizeHighHitFormats', false) is bool
+        && data.get('focusTopModelHighHit', false) is bool
+        && data.get('antiLateDriftFilter', false) is bool
+        && data.get('excludeForeignRaces', false) is bool
+        && data.get('includeOfflinePmu', false) is bool
+        && data.get('enableEnsembleModel', false) is bool
+        && data.get('enablePariMutuelPoolModel', false) is bool
+        && data.get('enablePortfolioKelly', false) is bool
+        && data.get('enableRegimeFilter', false) is bool
+        && data.get('enableClvCalibration', false) is bool
+        && data.get('excludeUnpredictableRaces', false) is bool
+        && data.get('dynamicBankrollCompounding', false) is bool
+        && data.get('enableHippodromeBias', false) is bool
+        && data.get('hippodromeBiasOnlyConfirmed', false) is bool
         && data.configSavedAt is string && data.configSavedAt.size() <= 40
         && data.userCustomized is bool
         && data.createdAt is timestamp
@@ -134,6 +147,10 @@ service cloud.firestore {
     }
 
     function isValidSimulationBet(data, userId, betId) {
+      let rs = data.get('raceStartTime', '');
+      let na = data.get('notifiedAt', '');
+      let or = data.get('outcomeReason', '');
+      let ol = data.get('outcomeLesson', '');
       return data.keys().hasAll([
           'ownerId', 'betId', 'raceId', 'raceKey', 'raceTitle', 'hippodrome', 'raceDate',
           'betFormat', 'selection', 'selectionLabel', 'stake', 'oddsAtBet', 'modelProb',
@@ -144,7 +161,7 @@ service cloud.firestore {
           'ownerId', 'betId', 'raceId', 'raceKey', 'raceTitle', 'hippodrome', 'raceDate',
           'raceStartTime', 'betFormat', 'selection', 'selectionLabel', 'stake', 'oddsAtBet',
           'modelProb', 'evExpected', 'kellyRecommended', 'isRecommended', 'autoPlaced',
-          'status', 'winRank', 'payoutReturn', 'netProfit', 'frozenAt', 'betCreatedAt',
+          'isPostStartTest', 'status', 'winRank', 'payoutReturn', 'netProfit', 'frozenAt', 'betCreatedAt',
           'notifiedAt', 'outcomeReason', 'outcomeLesson', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string
@@ -160,7 +177,7 @@ service cloud.firestore {
         && data.raceTitle is string && data.raceTitle.size() >= 1 && data.raceTitle.size() <= 200
         && data.hippodrome is string && data.hippodrome.size() >= 1 && data.hippodrome.size() <= 100
         && data.raceDate is string && data.raceDate.size() >= 10 && data.raceDate.size() <= 16 && data.raceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && (!('raceStartTime' in data) || (data.raceStartTime is string && data.raceStartTime.size() <= 40))
+        && rs is string && rs.size() <= 40
         && data.betFormat in [
           'SIMPLE_GAGNANT', 'SIMPLE_PLACE', 'COUPLE_GAGNANT', 'COUPLE_PLACE',
           'COUPLE_ORDRE', 'DEUX_SUR_QUATRE', 'TRIO', 'TRIO_ORDRE',
@@ -176,17 +193,40 @@ service cloud.firestore {
         && data.modelProb is number && data.modelProb >= 0 && data.modelProb <= 1
         && data.evExpected is number && data.evExpected >= -1 && data.evExpected <= 100
         && data.kellyRecommended is number && data.kellyRecommended >= 0 && data.kellyRecommended <= 100000
-        && (!('isRecommended' in data) || data.isRecommended is bool)
-        && (!('autoPlaced' in data) || data.autoPlaced is bool)
+        && data.get('isRecommended', false) is bool
+        && data.get('autoPlaced', false) is bool
+        && data.get('isPostStartTest', false) is bool
         && data.status in ['PENDING', 'WON', 'LOST']
         && (!('winRank' in data) || data.winRank == null || (data.winRank is string && data.winRank.size() <= 32))
         && data.payoutReturn is number && data.payoutReturn >= 0 && data.payoutReturn <= 10000000
         && data.netProfit is number && data.netProfit >= -100000 && data.netProfit <= 10000000
         && data.frozenAt is string && data.frozenAt.size() <= 40
         && data.betCreatedAt is string && data.betCreatedAt.size() <= 40
-        && (!('notifiedAt' in data) || (data.notifiedAt is string && data.notifiedAt.size() <= 40))
-        && (!('outcomeReason' in data) || (data.outcomeReason is string && data.outcomeReason.size() <= 600))
-        && (!('outcomeLesson' in data) || (data.outcomeLesson is string && data.outcomeLesson.size() <= 600))
+        && na is string && na.size() <= 40
+        && or is string && or.size() <= 600
+        && ol is string && ol.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRaceArchiveDay(data, userId, docRaceDate) {
+      return data.keys().hasAll([
+          'ownerId', 'raceDate', 'racesCount', 'runnersCount', 'payloadGzipB64', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'raceDate', 'racesCount', 'runnersCount', 'payloadGzipB64', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.raceDate is string
+        && data.raceDate.size() == 10
+        && data.raceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.raceDate == docRaceDate
+        && data.racesCount is number && data.racesCount >= 1 && data.racesCount <= 250
+        && data.runnersCount is number && data.runnersCount >= 2 && data.runnersCount <= 5000
+        && data.payloadGzipB64 is string && data.payloadGzipB64.size() >= 1 && data.payloadGzipB64.size() <= 400000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -232,38 +272,7 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).addedKeys().hasOnly([
-            'l2Lambda', 'learningRate', 'calibrationMode', 'kellyFraction',
-            'minEvWin', 'minEvPlace', 'minEvExotic', 'maxStakePct', 'bankroll',
-            'stakeScalePct', 'enabledFormats', 'recommendationOpenness', 'minBetWinProb', 'multiBetMode',
-            'dutchingMaxRunners', 'champReduitMaxAssoc', 'minScenarioHitProb',
-            'dailyBudgetPct', 'dailyStopLossPct', 'preferFlexi',
-            'autoValidatePreStart', 'autoValidateLeadSeconds',
-            'maxDailyAutoStakeEur', 'autoLossLimitPct',
-            'notifyNtfyEnabled', 'notifyNtfyTopic', 'prioritizeHighHitFormats', 'focusTopModelHighHit',
-            'antiLateDriftFilter', 'targetRacesPerDay', 'excludeForeignRaces', 'includeOfflinePmu',
-            'enableEnsembleModel', 'ensembleWeight', 'enablePariMutuelPoolModel',
-            'enablePortfolioKelly', 'maxRaceExposurePct', 'enableRegimeFilter', 'enableClvCalibration',
-            'excludeUnpredictableRaces', 'dynamicBankrollCompounding',
-            'enableHippodromeBias', 'hippodromeBiasOnlyConfirmed',
-            'configSavedAt', 'userCustomized', 'updatedAt'
-          ])
-          && incoming().diff(existing()).changedKeys().hasOnly([
-            'l2Lambda', 'learningRate', 'calibrationMode', 'kellyFraction',
-            'minEvWin', 'minEvPlace', 'minEvExotic', 'maxStakePct', 'bankroll',
-            'stakeScalePct', 'enabledFormats', 'recommendationOpenness', 'minBetWinProb', 'multiBetMode',
-            'dutchingMaxRunners', 'champReduitMaxAssoc', 'minScenarioHitProb',
-            'dailyBudgetPct', 'dailyStopLossPct', 'preferFlexi',
-            'autoValidatePreStart', 'autoValidateLeadSeconds',
-            'maxDailyAutoStakeEur', 'autoLossLimitPct',
-            'notifyNtfyEnabled', 'notifyNtfyTopic', 'prioritizeHighHitFormats', 'focusTopModelHighHit',
-            'antiLateDriftFilter', 'targetRacesPerDay', 'excludeForeignRaces', 'includeOfflinePmu',
-            'enableEnsembleModel', 'ensembleWeight', 'enablePariMutuelPoolModel',
-            'enablePortfolioKelly', 'maxRaceExposurePct', 'enableRegimeFilter', 'enableClvCalibration',
-            'excludeUnpredictableRaces', 'dynamicBankrollCompounding',
-            'enableHippodromeBias', 'hippodromeBiasOnlyConfirmed',
-            'configSavedAt', 'userCustomized', 'updatedAt'
-          ]);
+          && !incoming().diff(existing()).affectedKeys().hasAny(['ownerId', 'createdAt']);
 
         allow delete: if false;
       }
@@ -303,6 +312,38 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidId(userId) && isValidId(betId) && isOwner(userId);
+      }
+
+      match /raceArchiveDays/{raceDate} {
+        allow get: if isValidId(userId)
+          && raceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && raceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && isOwner(userId)
+          && isValidRaceArchiveDay(incoming(), userId, raceDate)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        // Monotonic archive protection: only allow updating a day if racesCount does not shrink
+        allow update: if isValidId(userId)
+          && raceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && isOwner(userId)
+          && isValidRaceArchiveDay(incoming(), userId, raceDate)
+          && parentUserExists(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().raceDate == existing().raceDate
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().racesCount >= existing().racesCount
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'racesCount', 'runnersCount', 'payloadGzipB64', 'updatedAt'
+          ]);
+
+        allow delete: if false;
       }
     }
   }

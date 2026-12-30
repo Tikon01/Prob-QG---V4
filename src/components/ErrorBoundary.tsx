@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('Prob QG ErrorBoundary caught error:', error, info.componentStack);
+    console.error('Prob QG - V4 ErrorBoundary caught error:', error, info.componentStack);
   }
 
   render() {
@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <h1 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  Interruption de l’interface Prob QG
+                  Interruption de l’interface Prob QG - V4
                 </h1>
                 <p className="text-xs text-slate-600 dark:text-slate-400 break-words">{this.state.message}</p>
               </div>

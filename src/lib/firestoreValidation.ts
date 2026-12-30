@@ -18,6 +18,7 @@ export const MAX_SELECTION_LABEL_LEN = 120;
 export const MAX_WIN_RANK_LEN = 32;
 export const MAX_ENABLED_FORMATS_LEN = 14;
 export const MAX_OUTCOME_TEXT_LEN = 600;
+export const MAX_ARCHIVE_PAYLOAD_LEN = 400000;
 
 export const ALLOWED_BET_FORMATS: ReadonlySet<BetFormat> = new Set<BetFormat>([
   'SIMPLE_GAGNANT',
@@ -180,7 +181,7 @@ export function sanitizeEngineSettingsForFirestore(
     out.recommendationOpenness = clampNum(cfg.recommendationOpenness, 0, 100, 50);
   }
   if (typeof cfg.minBetWinProb === 'number' && Number.isFinite(cfg.minBetWinProb)) {
-    out.minBetWinProb = Number(clampNum(cfg.minBetWinProb, 0, 0.75, 0).toFixed(2));
+    out.minBetWinProb = Number(clampNum(cfg.minBetWinProb, 0, 1, 0).toFixed(2));
   }
   if (cfg.multiBetMode === 'CONSERVATIVE' || cfg.multiBetMode === 'BALANCED' || cfg.multiBetMode === 'AGGRESSIVE') {
     out.multiBetMode = cfg.multiBetMode;
@@ -296,6 +297,7 @@ export interface SanitizedSimulationBetPayload {
   kellyRecommended: number;
   isRecommended?: boolean;
   autoPlaced?: boolean;
+  isPostStartTest?: boolean;
   status: 'PENDING' | 'WON' | 'LOST';
   winRank?: string | null;
   payoutReturn: number;
@@ -354,6 +356,9 @@ export function sanitizeSimulationBetForFirestore(
   if (typeof bet.autoPlaced === 'boolean') {
     out.autoPlaced = bet.autoPlaced;
   }
+  if (typeof bet.isPostStartTest === 'boolean') {
+    out.isPostStartTest = bet.isPostStartTest;
+  }
   if (bet.winRank !== undefined) {
     out.winRank = bet.winRank ? safeStr(bet.winRank, MAX_WIN_RANK_LEN) : null;
   }
@@ -383,7 +388,7 @@ export function validateSimulationBetPayload(
   ];
   const allowedKeys = new Set([
     ...requiredKeys,
-    'raceStartTime', 'isRecommended', 'autoPlaced', 'winRank', 'notifiedAt', 'outcomeReason', 'outcomeLesson',
+    'raceStartTime', 'isRecommended', 'autoPlaced', 'isPostStartTest', 'winRank', 'notifiedAt', 'outcomeReason', 'outcomeLesson',
   ]);
   const keys = Object.keys(data);
   for (const req of requiredKeys) {
@@ -439,4 +444,36 @@ export function validateSimulationBetPayload(
     return { valid: false, reason: 'Invalid status' };
   }
   return { valid: true };
+}
+
+export interface SanitizedRaceArchiveDayPayload {
+  ownerId: string;
+  raceDate: string;
+  racesCount: number;
+  runnersCount: number;
+  payloadGzipB64: string;
+}
+
+export function sanitizeRaceArchiveDayForFirestore(
+  ownerId: string,
+  day: { raceDate: string; racesCount: number; runnersCount: number; payloadGzipB64: string },
+): SanitizedRaceArchiveDayPayload | null {
+  const safeOwner = safeStr(ownerId, MAX_OWNER_ID_LEN);
+  const safeDate = typeof day.raceDate === 'string' ? day.raceDate.trim() : '';
+  if (!FIRESTORE_ID_PATTERN.test(safeOwner) || !FIRESTORE_RACE_DATE_PATTERN.test(safeDate)) {
+    return null;
+  }
+  const payload = typeof day.payloadGzipB64 === 'string' ? day.payloadGzipB64.trim() : '';
+  if (payload.length === 0 || payload.length > MAX_ARCHIVE_PAYLOAD_LEN) {
+    return null;
+  }
+  const racesCount = Math.round(clampNum(day.racesCount, 1, 250, 1));
+  const runnersCount = Math.round(clampNum(day.runnersCount, 2, 5000, 2));
+  return {
+    ownerId: safeOwner,
+    raceDate: safeDate,
+    racesCount,
+    runnersCount,
+    payloadGzipB64: payload,
+  };
 }

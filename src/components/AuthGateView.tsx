@@ -98,7 +98,7 @@ export function AuthGateView({
         <div className="flex items-center gap-2.5">
           <Lock className="w-4 h-4 text-teal-700 dark:text-teal-400" />
           <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Prob QG
+            Prob QG - V4
           </span>
         </div>
         <button
@@ -115,7 +115,7 @@ export function AuthGateView({
         {mode === 'checking' ? (
           <div className="w-full max-w-md border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 p-8 text-center space-y-3">
             <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              Vérification de l’accès Prob QG…
+              Vérification de l’accès Prob QG - V4…
             </p>
             <div className="w-40 h-1 bg-slate-100 dark:bg-slate-800 mx-auto overflow-hidden rounded-sm">
               <div className="h-full w-1/2 bg-teal-700 dark:bg-teal-500 animate-pulse" />
@@ -126,7 +126,7 @@ export function AuthGateView({
             <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
               <div>
                 <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  Configuration des 2 accès Prob QG
+                  Configuration des 2 accès Prob QG - V4
                 </h1>
                 <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
                   Définissez vos 2 identifiants autorisés et leurs 2 mots de passe associés. Seuls ces 2 accès
@@ -270,7 +270,7 @@ export function AuthGateView({
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <UserCheck className="w-4 h-4" />
-                  <span>{submitting ? 'Enregistrement…' : 'Enregistrer et ouvrir Prob QG'}</span>
+                  <span>{submitting ? 'Enregistrement…' : 'Enregistrer et ouvrir Prob QG - V4'}</span>
                 </button>
               </div>
             </form>
@@ -279,7 +279,7 @@ export function AuthGateView({
           <div className="w-full max-w-md border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
             <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800">
               <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Connexion à Prob QG
+                Connexion à Prob QG - V4
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
                 Saisissez l’un des 2 identifiants autorisés et son mot de passe associé pour accéder à la plateforme.
@@ -357,7 +357,7 @@ export function AuthGateView({
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap cursor-pointer"
               >
                 <KeyRound className="w-4 h-4" />
-                <span>{submitting ? 'Vérification…' : 'Ouvrir Prob QG'}</span>
+                <span>{submitting ? 'Vérification…' : 'Ouvrir Prob QG - V4'}</span>
               </button>
             </form>
           </div>
@@ -463,7 +463,7 @@ export function ManageAccountsModal({
               id="manage-accounts-title"
               className="font-display text-base font-bold text-slate-900 dark:text-slate-100"
             >
-              Modifier les 2 accès Prob QG
+              Modifier les 2 accès Prob QG - V4
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Définissez les 2 identifiants autorisés et leurs nouveaux mots de passe liés.

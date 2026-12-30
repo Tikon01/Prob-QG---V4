@@ -222,6 +222,10 @@
         "kellyRecommended": { "type": "number" },
         "isRecommended": { "type": "boolean" },
         "autoPlaced": { "type": "boolean" },
+        "isPostStartTest": {
+          "type": "boolean",
+          "description": "Ticket test d'intuition validé après l'heure de départ (exclu de l'apprentissage du moteur)."
+        },
         "status": {
           "type": "string",
           "enum": ["PENDING", "WON", "LOST"]
@@ -279,6 +283,44 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RaceArchiveDay": {
+      "title": "RaceArchiveDay",
+      "description": "Archive journalière compressée (gzip+base64) des courses PMU terminées post-archive (cotes pré-départ + rapports officiels).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "raceDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "racesCount": { "type": "number" },
+        "runnersCount": { "type": "number" },
+        "payloadGzipB64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400000,
+          "description": "JSON des courses terminées du jour compressé en gzip puis encodé base64."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "raceDate",
+        "racesCount",
+        "runnersCount",
+        "payloadGzipB64",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -293,6 +335,10 @@
     "/users/{userId}/simulationBets/{betId}": {
       "schema": { "$ref": "#/entities/SimulationBet" },
       "description": "Sous-collection des tickets de simulation Kelly et paris automatiques T-1m."
+    },
+    "/users/{userId}/raceArchiveDays/{raceDate}": {
+      "schema": { "$ref": "#/entities/RaceArchiveDay" },
+      "description": "Sauvegarde cloud permanente jour par jour des courses PMU terminées après l'archive embarquée."
     }
   }
 }

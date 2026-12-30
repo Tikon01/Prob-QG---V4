@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { TrackRecordSummary } from '../types/turf';
-import { DISCIPLINE_LABELS, fmtBrier, fmtEur, fmtInt, fmtPct } from '../lib/api';
+import { fmtBrier, fmtEur, fmtInt, fmtPct } from '../lib/api';
 
 interface OverviewViewProps {
   summary: TrackRecordSummary;
@@ -17,7 +17,7 @@ interface OverviewViewProps {
 }
 
 export function OverviewView({ summary, onNavigate }: OverviewViewProps) {
-  const { headline, datasetStats, byDiscipline, byFormat, equityCurve, v3QuantHealth } = summary;
+  const { headline, datasetStats, equityCurve, v3QuantHealth } = summary;
   const hasLegacyV1 = headline.legacyStake > 0;
   const roiDeltaVsLegacy = headline.v2CalRoiPct - headline.legacyRoiPct;
   const brierDeltaVsLegacy =
@@ -213,174 +213,6 @@ export function OverviewView({ summary, onNavigate }: OverviewViewProps) {
               )}
             </AreaChart>
           </ResponsiveContainer>
-        </div>
-      </section>
-
-      {/* Performance by Discipline Table */}
-      <section className="border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Modèles séparés Gagnant & Placé par discipline
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Chaque discipline dispose de vecteurs L2 distincts (winProb / placeProb) et de ses propres paramètres de
-              Platt
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('lab')}
-            className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap shrink-0"
-          >
-            Ajuster les hyperparamètres →
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-5">Discipline</th>
-                <th className="py-2.5 px-3 text-right">Courses</th>
-                <th className="py-2.5 px-3 text-right">{hasLegacyV1 ? 'Brier V1' : 'Brier Réf.'}</th>
-                <th className="py-2.5 px-3 text-right">Brier Win V2</th>
-                <th className="py-2.5 px-3 text-right">Brier Placé V2</th>
-                <th className="py-2.5 px-3 text-right">Top-1 G / P</th>
-                <th className="py-2.5 px-3 text-right">Platt G (a, b)</th>
-                <th className="py-2.5 px-3 text-right">ROI Brut</th>
-                <th className="py-2.5 px-5 text-right">ROI Calibré</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {byDiscipline.map((d) => (
-                <tr key={d.discipline} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="py-3 px-5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                    {DISCIPLINE_LABELS[d.discipline] || d.discipline}
-                    <span className="ml-2 text-xs font-normal text-slate-400 font-mono-num">
-                      {fmtInt(d.runnersCount)} part.
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                    {fmtInt(d.racesCount)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-slate-500 dark:text-slate-400">
-                    {fmtBrier(d.legacyBrier)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num font-medium text-emerald-700 dark:text-emerald-400">
-                    {fmtBrier(d.brierAfterWin)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-slate-800 dark:text-slate-200">
-                    {fmtBrier(d.brierAfterPlace)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {d.winHitRatePct.toFixed(1)}% / {d.placeHitRatePct.toFixed(1)}%
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    {d.plattWin.a.toFixed(2)}, {d.plattWin.b.toFixed(2)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono-num text-slate-600 dark:text-slate-400">
-                    {fmtPct(d.roiBeforePct, true)}
-                  </td>
-                  <td
-                    className={`py-3 px-5 text-right font-mono-num font-semibold ${
-                      d.roiAfterPct >= 0
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
-                  >
-                    {fmtPct(d.roiAfterPct, true)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Multi-Bet Formats Performance Table */}
-      <section className="border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Sélecteur multi-paris PMU & dimensionnement Kelly fractionné
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Espérance nette de prélèvement PMU, mise plafonnée par la variance propre à chaque format
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('simulator')}
-            className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap shrink-0"
-          >
-            Ouvrir le simulateur Kelly →
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-5">Format PMU</th>
-                <th className="py-2.5 px-3 text-right">Prélèvement</th>
-                <th className="py-2.5 px-3 text-right">Plafond variance</th>
-                <th className="py-2.5 px-3 text-right">Tickets</th>
-                <th className="py-2.5 px-3 text-right">Réussite</th>
-                <th className="py-2.5 px-3 text-right">Cote moy.</th>
-                <th className="py-2.5 px-3 text-right">EV moy.</th>
-                <th className="py-2.5 px-3 text-right">Mises</th>
-                <th className="py-2.5 px-3 text-right">Profit net</th>
-                <th className="py-2.5 px-5 text-right">ROI</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {byFormat.map((f) => (
-                <tr key={f.format} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="py-2.5 px-5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                    {f.label}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-500 dark:text-slate-400">
-                    {f.takeoutPct.toFixed(1)}%
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-500 dark:text-slate-400">
-                    {f.maxStakePct.toFixed(2)}% BK
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                    {fmtInt(f.betsCount)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                    {f.hitRatePct.toFixed(1)}%
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                    {f.avgOdds > 0 ? f.avgOdds.toFixed(2) : '—'}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-teal-700 dark:text-teal-400">
-                    {f.betsCount > 0 ? fmtPct(f.avgEvPct, true, 1) : '—'}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num text-slate-700 dark:text-slate-300">
-                    {fmtEur(f.totalStake)}
-                  </td>
-                  <td
-                    className={`py-2.5 px-3 text-right font-mono-num font-medium ${
-                      f.netProfit >= 0
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
-                  >
-                    {fmtEur(f.netProfit, true)}
-                  </td>
-                  <td
-                    className={`py-2.5 px-5 text-right font-mono-num font-semibold ${
-                      f.roiPct >= 0
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-rose-700 dark:text-rose-400'
-                    }`}
-                  >
-                    {f.betsCount > 0 ? fmtPct(f.roiPct, true) : '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </section>
     </div>

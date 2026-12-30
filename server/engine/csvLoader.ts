@@ -111,6 +111,7 @@ export interface RawRace {
   runners: RawRunner[];
   livePoolCombis?: LivePoolCombis;
   realPayouts?: RawRaceRealPayouts;
+  realPayoutsInternet?: RawRaceRealPayouts;
 }
 
 export interface LoadedDataset {
@@ -120,6 +121,7 @@ export interface LoadedDataset {
   repeatHorses: number;
   dateStart: string;
   dateEnd: string;
+  baseArchiveEndDate?: string;
   raceDays: number;
   loadTimeMs: number;
 }
@@ -264,6 +266,7 @@ function finalizeLoadedRaces(rawRaces: RawRace[], t0: number): LoadedDataset {
     repeatHorses,
     dateStart: sortedDates[0] || '',
     dateEnd: sortedDates[sortedDates.length - 1] || '',
+    baseArchiveEndDate: sortedDates[sortedDates.length - 1] || '',
     raceDays: sortedDates.length,
     loadTimeMs: Math.round(performance.now() - t0),
   };

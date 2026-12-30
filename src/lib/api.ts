@@ -489,6 +489,51 @@ export async function importPreStartTruthArchive(payload: unknown): Promise<{
   );
 }
 
+export interface RaceArchiveDayMeta {
+  raceDate: string;
+  racesCount: number;
+  runnersCount: number;
+  isCompletedDay: boolean;
+}
+
+export interface RaceArchiveDayPayload extends RaceArchiveDayMeta {
+  payloadGzipB64?: string;
+}
+
+export async function fetchArchiveDaysMeta(): Promise<{
+  baseArchiveEndDate: string;
+  todayParis: string;
+  days: RaceArchiveDayMeta[];
+}> {
+  return handleJson(await apiFetch('/api/archive/days?metaOnly=1'));
+}
+
+export async function fetchArchiveDaysPayloads(dates: string[]): Promise<{
+  baseArchiveEndDate: string;
+  todayParis: string;
+  days: RaceArchiveDayPayload[];
+}> {
+  const qs = dates.length > 0 ? `?dates=${encodeURIComponent(dates.join(','))}` : '';
+  return handleJson(await apiFetch(`/api/archive/days${qs}`));
+}
+
+export async function restoreArchiveDaysToServer(
+  days: Array<{ raceDate: string; payloadGzipB64: string }>,
+): Promise<{
+  restored: boolean;
+  addedRaces: number;
+  upgradedRaces: number;
+  summary?: TrackRecordSummary;
+}> {
+  return handleJson(
+    await apiFetch('/api/archive/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ days }),
+    }),
+  );
+}
+
 export interface SimulationBetsResponse {
   bets: SimulationBet[];
   deletedBetIds?: string[];
@@ -585,6 +630,7 @@ export async function placeSimulationBet(payload: {
   betFormat: BetFormat;
   selection: number[];
   stake: number;
+  allowPostStartTest?: boolean;
 }): Promise<SimulationBet> {
   const bet = await handleJson<SimulationBet>(
     await apiFetch('/api/simulation/bets', {

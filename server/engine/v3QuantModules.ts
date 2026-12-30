@@ -486,17 +486,18 @@ export function applyCorrelatedPortfolioKelly(
     if (totalMult < 0.98) wasCapped = true;
 
     const spec = PMU_RULES[t.format];
-    const minStake = spec ? spec.minStakeEur : t.format === 'SIMPLE_GAGNANT' || t.format === 'SIMPLE_PLACE' ? 1.5 : 1.0;
+    const minStake = spec ? spec.minStakeEur : t.format === 'SIMPLE_GAGNANT' || t.format === 'SIMPLE_PLACE' ? 2.0 : 1.0;
     const step = spec?.stakeStepEur || 0.5;
     const rawStake = t.recommendedStake * totalMult;
     const nextStake = Math.max(minStake, Math.round(rawStake / step) * step);
     const ratio = t.recommendedStake > 0 ? nextStake / t.recommendedStake : 1;
+    const nextReturn = Number((t.payoutReturn * ratio).toFixed(2));
 
     return {
       ...t,
       recommendedStake: Number(nextStake.toFixed(2)),
-      payoutReturn: Number((t.payoutReturn * ratio).toFixed(2)),
-      netProfit: Number((t.payoutReturn * ratio - nextStake).toFixed(2)),
+      payoutReturn: nextReturn,
+      netProfit: t.isHit !== null ? Number((nextReturn - nextStake).toFixed(2)) : 0,
     };
   });
 
@@ -508,15 +509,16 @@ export function applyCorrelatedPortfolioKelly(
     for (let i = 0; i < adjusted.length; i++) {
       const t = adjusted[i];
       const spec = PMU_RULES[t.format];
-      const minStake = spec ? spec.minStakeEur : t.format === 'SIMPLE_GAGNANT' || t.format === 'SIMPLE_PLACE' ? 1.5 : 1.0;
+      const minStake = spec ? spec.minStakeEur : t.format === 'SIMPLE_GAGNANT' || t.format === 'SIMPLE_PLACE' ? 2.0 : 1.0;
       const step = spec?.stakeStepEur || 0.5;
       const nextStake = Math.max(minStake, Math.round((t.recommendedStake * capScale) / step) * step);
       const ratio = t.recommendedStake > 0 ? nextStake / t.recommendedStake : 1;
+      const nextReturn = Number((t.payoutReturn * ratio).toFixed(2));
       adjusted[i] = {
         ...t,
         recommendedStake: Number(nextStake.toFixed(2)),
-        payoutReturn: Number((t.payoutReturn * ratio).toFixed(2)),
-        netProfit: Number((t.payoutReturn * ratio - nextStake).toFixed(2)),
+        payoutReturn: nextReturn,
+        netProfit: t.isHit !== null ? Number((nextReturn - nextStake).toFixed(2)) : 0,
       };
     }
   }
@@ -750,29 +752,36 @@ export function computeExoticPoolArbitrage(
   theoOdds: number,
   poolTotalEur: number,
 ): { estOdds: number; evAdjust: number; scoreMult: number } {
-  if (!poolOdds || !Number.isFinite(poolOdds) || poolOdds <= 1.1 || poolTotalEur < 500) {
+  // Require a genuinely liquid exotic pool (>= 2,500 EUR) before trusting live pool ratios;
+  // small pools (500–3,500 EUR) with top-12 partial listings systematically overstate payouts before post time.
+  if (!poolOdds || !Number.isFinite(poolOdds) || poolOdds <= 1.1 || poolTotalEur < 2500) {
     return { estOdds: theoOdds, evAdjust: 0, scoreMult: 1.0 };
   }
-  const baseWeight = Math.min(0.82, Math.max(0.22, poolTotalEur / 2800));
+  const baseWeight = Math.min(0.75, Math.max(0.20, (poolTotalEur - 1500) / 12000));
   const arbRatio = poolOdds / Math.max(1.2, theoOdds);
 
-  let weight = baseWeight;
   let evAdjust = 0;
   let scoreMult = 1.0;
 
-  if (arbRatio >= 1.16) {
-    // Public under-bet this combination relative to win-market odds -> genuine exotic pool inefficiency
-    weight = Math.min(0.86, baseWeight + 0.10);
-    evAdjust = -Math.min(0.028, (arbRatio - 1.14) * 0.08);
-    scoreMult = Math.min(1.22, 1 + (arbRatio - 1.12) * 0.35);
-  } else if (arbRatio <= 0.85) {
-    // Public over-bet this combination -> avoid paying inflated vigorish
-    weight = Math.min(0.88, baseWeight + 0.14);
-    evAdjust = Math.min(0.055, (0.86 - arbRatio) * 0.25);
-    scoreMult = Math.max(0.75, 1 - (0.86 - arbRatio) * 1.1);
+  if (arbRatio <= 0.90) {
+    // Public over-bet this combination -> blend downward toward actual lower pool payout & penalize
+    const downWeight = Math.min(0.85, baseWeight + 0.15);
+    evAdjust = Math.min(0.06, (0.90 - arbRatio) * 0.28);
+    scoreMult = Math.max(0.72, 1 - (0.90 - arbRatio) * 1.1);
+    const blended = Number((downWeight * poolOdds + (1 - downWeight) * theoOdds).toFixed(2));
+    return { estOdds: blended, evAdjust, scoreMult };
   }
 
-  const blended = Number((weight * poolOdds + (1 - weight) * theoOdds).toFixed(2));
+  // Asymmetric upside cap: never let thin/pre-start exotic pools fabricate +15..40% phantom EV
+  // above theoretical Stern odds. Only allow up to +4% upside on very liquid pools (>= 15,000 EUR).
+  if (arbRatio > 1.0) {
+    const cappedPoolOdds = poolTotalEur >= 15_000 ? Math.min(poolOdds, theoOdds * 1.04) : theoOdds;
+    const upWeight = poolTotalEur >= 15_000 ? Math.min(0.45, baseWeight) : 0;
+    const blended = Number((upWeight * cappedPoolOdds + (1 - upWeight) * theoOdds).toFixed(2));
+    return { estOdds: blended, evAdjust: 0, scoreMult: 1.0 };
+  }
+
+  const blended = Number((baseWeight * poolOdds + (1 - baseWeight) * theoOdds).toFixed(2));
   return { estOdds: blended, evAdjust, scoreMult };
 }
 
@@ -801,7 +810,8 @@ export function applyProWinDutching(tickets: RecommendedTicket[]): RecommendedTi
   const blendA = 0.45 * equalA + 0.55 * tA.recommendedStake;
   const blendB = 0.45 * equalB + 0.55 * tB.recommendedStake;
 
-  const roundHalf = (v: number) => Math.max(1.5, Number((Math.round(v / 0.5) * 0.5).toFixed(2)));
+  const minWinStake = PMU_RULES.SIMPLE_GAGNANT?.minStakeEur ?? 2.0;
+  const roundHalf = (v: number) => Math.max(minWinStake, Number((Math.round(v / 0.5) * 0.5).toFixed(2)));
   const stakeA = roundHalf(blendA);
   const stakeB = roundHalf(blendB);
 

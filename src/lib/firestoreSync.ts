@@ -19,6 +19,7 @@ import type { EngineConfig, SimulationBet } from '../types/turf';
 import {
   ALLOWED_ENGINE_SETTINGS_KEYS,
   sanitizeEngineSettingsForFirestore,
+  sanitizeRaceArchiveDayForFirestore,
   sanitizeSimulationBetForFirestore,
   sanitizeUserProfileForFirestore,
   validateSimulationBetPayload,
@@ -30,7 +31,16 @@ interface CachedCloudBetMeta {
   createdMs: number;
 }
 
+interface CachedCloudArchiveDay {
+  raceDate: string;
+  racesCount: number;
+  runnersCount: number;
+  payloadGzipB64: string;
+}
+
 const cloudBetCache = new Map<string, Map<string, CachedCloudBetMeta>>();
+const cloudArchiveCache = new Map<string, Map<string, CachedCloudArchiveDay>>();
+const hydratedArchiveUids = new Set<string>();
 const hydratedUids = new Set<string>();
 const uidQueueMap = new Map<string, Promise<void>>();
 const ensuredUserProfileResetMap = new Map<string, string | null>();
@@ -101,6 +111,8 @@ export async function signInWithGoogleCloud(): Promise<User> {
 
 export async function signOutFromGoogleCloud(): Promise<void> {
   cloudBetCache.clear();
+  cloudArchiveCache.clear();
+  hydratedArchiveUids.clear();
   hydratedUids.clear();
   ensuredUserProfileResetMap.clear();
   await signOut(auth);
@@ -211,6 +223,7 @@ function mapCloudBetDocs(uid: string, docs: Array<{ id: string; data: () => Reco
         kellyRecommended: Number(r.kellyRecommended),
         ...(typeof r.isRecommended === 'boolean' ? { isRecommended: r.isRecommended } : {}),
         ...(typeof r.autoPlaced === 'boolean' ? { autoPlaced: r.autoPlaced } : {}),
+        ...(typeof r.isPostStartTest === 'boolean' ? { isPostStartTest: r.isPostStartTest } : {}),
         status: (r.status as SimulationBet['status']) || 'PENDING',
         winRank: typeof r.winRank === 'string' ? r.winRank : null,
         payoutReturn: Number(r.payoutReturn ?? 0),
@@ -434,10 +447,20 @@ export async function saveEngineSettingsToCloud(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        return;
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, path);
+        // Handle multi-tab race where settings/engine was created between getDoc and setDoc
+        let retrySnap;
+        try {
+          retrySnap = await getDoc(ref);
+        } catch {
+          retrySnap = null;
+        }
+        if (!retrySnap || !retrySnap.exists()) {
+          handleFirestoreError(error, OperationType.CREATE, path);
+        }
+        existingSnap = retrySnap;
       }
-      return;
     }
 
     const { ownerId: _ignoredOwner, ...mutableFields } = sanitized;
@@ -722,5 +745,147 @@ export async function resetSimulationPortfolioInCloud(user: User, resetAtIso: st
 
     cache.clear();
     hydratedUids.add(user.uid);
+  });
+}
+
+function getUidArchiveCache(uid: string): Map<string, CachedCloudArchiveDay> {
+  let m = cloudArchiveCache.get(uid);
+  if (!m) {
+    m = new Map();
+    cloudArchiveCache.set(uid, m);
+  }
+  return m;
+}
+
+async function fetchAndCacheCloudArchiveDays(user: User): Promise<Map<string, CachedCloudArchiveDay>> {
+  const cache = getUidArchiveCache(user.uid);
+  if (hydratedArchiveUids.has(user.uid)) return cache;
+
+  const path = `users/${user.uid}/raceArchiveDays`;
+  const q = query(
+    collection(db, 'users', user.uid, 'raceArchiveDays'),
+    where('ownerId', '==', user.uid),
+    limit(400),
+  );
+  let snap;
+  try {
+    snap = await getDocs(q);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+  cache.clear();
+  for (const d of snap.docs) {
+    const r = d.data();
+    const raceDate = typeof r.raceDate === 'string' ? r.raceDate : d.id;
+    const payloadGzipB64 = typeof r.payloadGzipB64 === 'string' ? r.payloadGzipB64 : '';
+    const racesCount = Number(r.racesCount ?? 0);
+    const runnersCount = Number(r.runnersCount ?? 0);
+    if (raceDate && payloadGzipB64.length > 0 && racesCount > 0) {
+      cache.set(raceDate, { raceDate, racesCount, runnersCount, payloadGzipB64 });
+    }
+  }
+  hydratedArchiveUids.add(user.uid);
+  return cache;
+}
+
+export interface RaceArchiveCloudSyncResult {
+  restoredDays: number;
+  backedUpDays: number;
+  totalCloudDays: number;
+}
+
+export async function syncRaceArchiveDaysWithCloud(
+  user: User,
+  serverDaysMeta: Array<{ raceDate: string; racesCount: number; runnersCount: number; isCompletedDay: boolean }>,
+  fetchServerPayloads: (
+    dates: string[],
+  ) => Promise<Array<{ raceDate: string; racesCount: number; runnersCount: number; payloadGzipB64?: string }>>,
+  restoreDaysToServer: (days: Array<{ raceDate: string; payloadGzipB64: string }>) => Promise<void>,
+): Promise<RaceArchiveCloudSyncResult> {
+  return enqueueUidTask(user.uid, async () => {
+    await ensureUserProfileUnlocked(user);
+    const cloudMap = await fetchAndCacheCloudArchiveDays(user);
+
+    const serverByDate = new Map<string, { racesCount: number; runnersCount: number; isCompletedDay: boolean }>();
+    for (const s of serverDaysMeta) {
+      serverByDate.set(s.raceDate, s);
+    }
+
+    // 1. Cloud -> Server restore: any cloud day missing on server or having strictly more finished races
+    const toRestore: Array<{ raceDate: string; payloadGzipB64: string }> = [];
+    for (const [date, cDay] of cloudMap.entries()) {
+      const sDay = serverByDate.get(date);
+      if (!sDay || cDay.racesCount > sDay.racesCount) {
+        toRestore.push({ raceDate: date, payloadGzipB64: cDay.payloadGzipB64 });
+      }
+    }
+    toRestore.sort((a, b) => a.raceDate.localeCompare(b.raceDate));
+
+    if (toRestore.length > 0) {
+      // Restore in safe chunks of 15 days (~700 KB each)
+      for (let i = 0; i < toRestore.length; i += 15) {
+        await restoreDaysToServer(toRestore.slice(i, i + 15));
+      }
+    }
+
+    // 2. Server -> Cloud backup: only completed days missing in cloud or with strictly more finished races
+    const datesToBackup: string[] = [];
+    for (const s of serverDaysMeta) {
+      if (!s.isCompletedDay || s.racesCount <= 0) continue;
+      const existingCloud = cloudMap.get(s.raceDate);
+      if (!existingCloud || s.racesCount > existingCloud.racesCount) {
+        datesToBackup.push(s.raceDate);
+      }
+    }
+
+    let backedUpDays = 0;
+    if (datesToBackup.length > 0) {
+      const payloads = await fetchServerPayloads(datesToBackup);
+      for (const p of payloads) {
+        if (!p.payloadGzipB64) continue;
+        const sanitized = sanitizeRaceArchiveDayForFirestore(user.uid, {
+          raceDate: p.raceDate,
+          racesCount: p.racesCount,
+          runnersCount: p.runnersCount,
+          payloadGzipB64: p.payloadGzipB64,
+        });
+        if (!sanitized) continue;
+
+        const existingCloud = cloudMap.get(sanitized.raceDate);
+        const path = `users/${user.uid}/raceArchiveDays/${sanitized.raceDate}`;
+        const ref = doc(db, 'users', user.uid, 'raceArchiveDays', sanitized.raceDate);
+        try {
+          if (!existingCloud) {
+            await setDoc(ref, {
+              ...sanitized,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else if (sanitized.racesCount >= existingCloud.racesCount) {
+            await updateDoc(ref, {
+              racesCount: sanitized.racesCount,
+              runnersCount: sanitized.runnersCount,
+              payloadGzipB64: sanitized.payloadGzipB64,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          cloudMap.set(sanitized.raceDate, {
+            raceDate: sanitized.raceDate,
+            racesCount: sanitized.racesCount,
+            runnersCount: sanitized.runnersCount,
+            payloadGzipB64: sanitized.payloadGzipB64,
+          });
+          backedUpDays++;
+        } catch (error) {
+          handleFirestoreError(error, existingCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+        }
+      }
+    }
+
+    return {
+      restoredDays: toRestore.length,
+      backedUpDays,
+      totalCloudDays: cloudMap.size,
+    };
   });
 }

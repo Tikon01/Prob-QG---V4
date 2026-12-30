@@ -85,7 +85,6 @@ export function WalkForwardLabView({
   } | null>(null);
   const [multiBetExpanded, setMultiBetExpanded] = useState<boolean>(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const targetOptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveSeqRef = useRef(0);
   const pendingSaveRef = useRef(false);
   const latestDraftRef = useRef<EngineConfig>(config);
@@ -99,11 +98,26 @@ export function WalkForwardLabView({
       typeof s.headline.v2CalHitRatePct === 'number' ? s.headline.v2CalHitRatePct : Number(fallbackHitRate.toFixed(2));
     const racesPerDay = typeof s.headline.racesPerDay === 'number' ? s.headline.racesPerDay : undefined;
     const betsPerDay = typeof s.headline.betsPerDay === 'number' ? s.headline.betsPerDay : undefined;
+    const liveRacesPerDay =
+      typeof s.headline.liveRacesPerDay === 'number' ? s.headline.liveRacesPerDay : undefined;
+    const liveBetsPerDay =
+      typeof s.headline.liveBetsPerDay === 'number' ? s.headline.liveBetsPerDay : undefined;
+    const liveDaysCount =
+      typeof s.headline.liveDaysCount === 'number' ? s.headline.liveDaysCount : undefined;
+    const todayPlayedRaces =
+      typeof s.headline.todayPlayedRaces === 'number' ? s.headline.todayPlayedRaces : undefined;
+    const todayBetsCount =
+      typeof s.headline.todayBetsCount === 'number' ? s.headline.todayBetsCount : undefined;
     return {
       roiPct: s.headline.v2CalRoiPct,
       hitRatePct,
       racesPerDay,
       betsPerDay,
+      liveRacesPerDay,
+      liveBetsPerDay,
+      liveDaysCount,
+      todayPlayedRaces,
+      todayBetsCount,
       sharpeRatio: s.headline.sharpeRatio,
       maxDrawdownPct: s.headline.maxDrawdownPct,
       betsCount: s.headline.v2BetsCount,
@@ -116,82 +130,47 @@ export function WalkForwardLabView({
     const pushDiff = (label: string, bVal: string, aVal: string) => {
       if (bVal !== aVal) diffs.push({ label, before: bVal, after: aVal });
     };
-    const calLbl = (m: EngineConfig['calibrationMode']) =>
-      m === 'NONE' ? 'Brut' : m === 'PLATT' ? 'Platt' : 'Platt + Isotonique';
-    pushDiff('Calibration', calLbl(prevCfg.calibrationMode), calLbl(nextCfg.calibrationMode));
-    pushDiff('L2 (λ)', prevCfg.l2Lambda.toFixed(4), nextCfg.l2Lambda.toFixed(4));
-    pushDiff('Apprentissage (η)', prevCfg.learningRate.toFixed(3), nextCfg.learningRate.toFixed(3));
-    pushDiff(
-      'Cible courses/j',
-      (prevCfg.targetRacesPerDay ?? 0) > 0 ? `${prevCfg.targetRacesPerDay}/j` : 'OFF',
-      (nextCfg.targetRacesPerDay ?? 0) > 0 ? `${nextCfg.targetRacesPerDay}/j` : 'OFF',
-    );
     pushDiff(
       'Ouverture',
-      `${Math.round(prevCfg.recommendationOpenness ?? 50)} %`,
-      `${Math.round(nextCfg.recommendationOpenness ?? 50)} %`,
+      `${Math.round(prevCfg.recommendationOpenness ?? 88)} %`,
+      `${Math.round(nextCfg.recommendationOpenness ?? 88)} %`,
     );
     pushDiff(
-      'Proba min',
+      'Proba min pari',
       `${Math.round((prevCfg.minBetWinProb ?? 0) * 100)} %`,
       `${Math.round((nextCfg.minBetWinProb ?? 0) * 100)} %`,
+    );
+    pushDiff(
+      'Proba min scénario',
+      `${Math.round((prevCfg.minScenarioHitProb ?? 0.4) * 100)} %`,
+      `${Math.round((nextCfg.minScenarioHitProb ?? 0.4) * 100)} %`,
     );
     pushDiff(
       'Kelly (α)',
       `${Math.round(prevCfg.kellyFraction * 100)} %`,
       `${Math.round(nextCfg.kellyFraction * 100)} %`,
     );
-    pushDiff('EV min Gagnant', `${Math.round(prevCfg.minEvWin * 100)} %`, `${Math.round(nextCfg.minEvWin * 100)} %`);
-    pushDiff('EV min Placé', `${Math.round(prevCfg.minEvPlace * 100)} %`, `${Math.round(nextCfg.minEvPlace * 100)} %`);
     pushDiff(
-      'EV min Exotique',
-      `${Math.round(prevCfg.minEvExotic * 100)} %`,
-      `${Math.round(nextCfg.minEvExotic * 100)} %`,
+      'Ajustement mises',
+      `${Math.round(prevCfg.stakeScalePct ?? 100)} %`,
+      `${Math.round(nextCfg.stakeScalePct ?? 100)} %`,
     );
     pushDiff(
-      'Mise max / ticket',
-      `${(prevCfg.maxStakePct * 100).toFixed(1)} %`,
-      `${(nextCfg.maxStakePct * 100).toFixed(1)} %`,
+      'Capitalisation',
+      prevCfg.dynamicBankrollCompounding !== false ? 'Dynamique' : 'Fixe',
+      nextCfg.dynamicBankrollCompounding !== false ? 'Dynamique' : 'Fixe',
+    );
+    pushDiff('EV min Gagnant', `${(prevCfg.minEvWin * 100).toFixed(1)} %`, `${(nextCfg.minEvWin * 100).toFixed(1)} %`);
+    pushDiff('EV min Placé', `${(prevCfg.minEvPlace * 100).toFixed(1)} %`, `${(nextCfg.minEvPlace * 100).toFixed(1)} %`);
+    pushDiff(
+      'EV min Exotiques',
+      `${(prevCfg.minEvExotic * 100).toFixed(1)} %`,
+      `${(nextCfg.minEvExotic * 100).toFixed(1)} %`,
     );
     pushDiff(
-      'Priorité haut taux',
-      prevCfg.prioritizeHighHitFormats !== false ? 'Activé' : 'Désactivé',
-      nextCfg.prioritizeHighHitFormats !== false ? 'Activé' : 'Désactivé',
-    );
-    pushDiff(
-      'Placé & N°1 contre favori',
-      prevCfg.focusTopModelHighHit === true ? 'Activé' : 'Désactivé',
-      nextCfg.focusTopModelHighHit === true ? 'Activé' : 'Désactivé',
-    );
-    pushDiff(
-      'Anti-dérive tardive',
-      prevCfg.antiLateDriftFilter === true ? 'Activé' : 'Désactivé',
-      nextCfg.antiLateDriftFilter === true ? 'Activé' : 'Désactivé',
-    );
-    pushDiff(
-      'V3 Ensembliste+PL',
-      prevCfg.enableEnsembleModel !== false ? `${Math.round((prevCfg.ensembleWeight ?? 0.22) * 100)} %` : 'OFF',
-      nextCfg.enableEnsembleModel !== false ? `${Math.round((nextCfg.ensembleWeight ?? 0.22) * 100)} %` : 'OFF',
-    );
-    pushDiff(
-      'V3 Pari-Mutuel',
-      prevCfg.enablePariMutuelPoolModel !== false ? 'Actif' : 'OFF',
-      nextCfg.enablePariMutuelPoolModel !== false ? 'Actif' : 'OFF',
-    );
-    pushDiff(
-      'V3 Portfolio Kelly',
-      prevCfg.enablePortfolioKelly !== false ? `${((prevCfg.maxRaceExposurePct ?? 0.07) * 100).toFixed(1)} % BK` : 'OFF',
-      nextCfg.enablePortfolioKelly !== false ? `${((nextCfg.maxRaceExposurePct ?? 0.07) * 100).toFixed(1)} % BK` : 'OFF',
-    );
-    pushDiff(
-      'V3 Convergence',
-      prevCfg.enableRegimeFilter !== false ? 'Actif' : 'OFF',
-      nextCfg.enableRegimeFilter !== false ? 'Actif' : 'OFF',
-    );
-    pushDiff(
-      'V3 Calibration F-L',
-      prevCfg.enableClvCalibration !== false ? 'Actif' : 'OFF',
-      nextCfg.enableClvCalibration !== false ? 'Actif' : 'OFF',
+      'Masse',
+      prevCfg.includeOfflinePmu === true ? 'e-PMU + Point de vente' : 'e-PMU Internet',
+      nextCfg.includeOfflinePmu === true ? 'e-PMU + Point de vente' : 'e-PMU Internet',
     );
     if ([...prevCfg.enabledFormats].sort().join(',') !== [...nextCfg.enabledFormats].sort().join(',')) {
       pushDiff('Formats PMU', `${prevCfg.enabledFormats.length} actifs`, `${nextCfg.enabledFormats.length} actifs`);
@@ -287,10 +266,6 @@ export function WalkForwardLabView({
 
   useEffect(() => {
     return () => {
-      if (targetOptTimerRef.current) {
-        clearTimeout(targetOptTimerRef.current);
-        targetOptTimerRef.current = null;
-      }
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -326,10 +301,6 @@ export function WalkForwardLabView({
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (targetOptTimerRef.current) {
-      clearTimeout(targetOptTimerRef.current);
-      targetOptTimerRef.current = null;
-    }
     saveSeqRef.current++;
     pendingSaveRef.current = false;
     setSaving(true);
@@ -338,7 +309,9 @@ export function WalkForwardLabView({
     const prevCfg = summary.config;
     try {
       const localTs = saveLocalEngineConfig(config, new Date().toISOString(), true);
-      const configChanged = JSON.stringify(config) !== JSON.stringify(summary.config);
+      const configChanged =
+        Boolean(summary.recalibratedConfigDirty) ||
+        JSON.stringify(config) !== JSON.stringify(summary.config);
       if (configChanged) {
         const next = await recalibrateEngine(
           config,
@@ -383,10 +356,6 @@ export function WalkForwardLabView({
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (targetOptTimerRef.current) {
-      clearTimeout(targetOptTimerRef.current);
-      targetOptTimerRef.current = null;
-    }
     saveSeqRef.current++;
     pendingSaveRef.current = false;
     setRunning(true);
@@ -424,10 +393,6 @@ export function WalkForwardLabView({
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
-    }
-    if (targetOptTimerRef.current) {
-      clearTimeout(targetOptTimerRef.current);
-      targetOptTimerRef.current = null;
     }
     saveSeqRef.current++;
     pendingSaveRef.current = false;
@@ -477,27 +442,19 @@ export function WalkForwardLabView({
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (targetOptTimerRef.current) {
-      clearTimeout(targetOptTimerRef.current);
-      targetOptTimerRef.current = null;
-    }
     saveSeqRef.current++;
     pendingSaveRef.current = false;
     setOptimizing(true);
     setError(null);
     try {
       const targetCfg = overrideDraft ?? latestDraftRef.current;
-      const targetDays = Math.round(targetCfg.targetRacesPerDay ?? 0);
-      const res = await autoOptimizeEngine(targetCfg);
+      const res = await autoOptimizeEngine({ ...targetCfg, targetRacesPerDay: 0 });
       const nextCfg: EngineConfig = { ...res.summary.config };
       const opt: WalkForwardOptimizationResult = res.optimization;
       setEngineStatsBanner({
-        subtitle:
-          targetDays > 0
-            ? `Optimisé pour cible ${targetDays} course${targetDays > 1 ? 's' : ''}/jour (${opt.testedCombinations} combinaisons testées en ${(opt.computeTimeMs / 1000).toFixed(1)} s)`
-            : opt.improved
-              ? `Combinaison optimale appliquée (${opt.testedCombinations} combinaisons testées en ${(opt.computeTimeMs / 1000).toFixed(1)} s)`
-              : `Configuration optimale confirmée (${opt.testedCombinations} combinaisons testées en ${(opt.computeTimeMs / 1000).toFixed(1)} s)`,
+        subtitle: opt.improved
+          ? `Combinaison optimale appliquée (${opt.testedCombinations} combinaisons testées en ${(opt.computeTimeMs / 1000).toFixed(1)} s)`
+          : `Configuration optimale confirmée (${opt.testedCombinations} combinaisons testées en ${(opt.computeTimeMs / 1000).toFixed(1)} s)`,
         before: {
           roiPct: opt.before.roiPct,
           hitRatePct: opt.before.hitRatePct,
@@ -513,9 +470,7 @@ export function WalkForwardLabView({
       setSavedAt(nowIso);
       onSummaryUpdated(
         res.summary,
-        targetDays > 0
-          ? `Paramètres Walk-Forward optimisés pour ${targetDays} courses/jour : ROI ${fmtPct(opt.after.roiPct, true)} · Réussite ${opt.after.hitRatePct.toFixed(1)} % · ~${(opt.after.racesPerDay ?? 0).toFixed(1)} courses/j.`
-          : `Auto-optimisation appliquée aux curseurs et à la simulation : ROI ${fmtPct(opt.after.roiPct, true)} · Réussite ${opt.after.hitRatePct.toFixed(1)} % · Sharpe ${opt.after.sharpeRatio.toFixed(2)}.`,
+        `Auto-optimisation appliquée : ROI ${fmtPct(opt.after.roiPct, true)} · Réussite ${opt.after.hitRatePct.toFixed(1)} % · Sharpe ${opt.after.sharpeRatio.toFixed(2)}.`,
       );
       void fetchSimulationBets(false).then(applySimSnapshot).catch(() => null);
     } catch (err) {
@@ -525,64 +480,19 @@ export function WalkForwardLabView({
     }
   };
 
-  const handleTargetRacesChange = (rawVal: number) => {
-    const nextTarget = Math.max(0, Math.min(30, Math.round(rawVal)));
-    if (targetOptTimerRef.current) {
-      clearTimeout(targetOptTimerRef.current);
-      targetOptTimerRef.current = null;
-    }
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    const nextDraft: EngineConfig = { ...latestDraftRef.current, targetRacesPerDay: nextTarget };
-    setConfig(nextDraft);
-    latestDraftRef.current = nextDraft;
-
-    if (nextTarget === 0) {
-      const seq = ++saveSeqRef.current;
-      pendingSaveRef.current = true;
-      const localTs = saveLocalEngineConfig(nextDraft, new Date().toISOString(), true);
-      setSavedAt(localTs);
-      saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        void saveEngineConfig(nextDraft)
-          .then((res) => {
-            if (saveSeqRef.current === seq) {
-              pendingSaveRef.current = false;
-              const ts = res.configSavedAt ?? localTs;
-              saveLocalEngineConfig(res.config, ts, true);
-              setSavedAt(ts);
-              onConfigDraftSavedRef.current(res.config, res.summary);
-            }
-          })
-          .catch(() => {
-            if (saveSeqRef.current === seq) pendingSaveRef.current = false;
-          });
-      }, 250);
-      return;
-    }
-
-    targetOptTimerRef.current = setTimeout(() => {
-      targetOptTimerRef.current = null;
-      void handleAutoOptimize(latestDraftRef.current);
-    }, 450);
-  };
-
   const liveMetrics = extractSummaryMetrics(summary);
   const activeEngineCfg = summary.config;
-  const activeTargetRaces = Math.round(config.targetRacesPerDay ?? 0);
 
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-200 dark:border-slate-800 pb-5">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Moteur Walk-Forward & Hyperparamètres L2 / Kelly
+            Moteur Walk-Forward &amp; Pilotage des Paris
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Chaque recalcul réentraîne les 8 modèles séparés (4 disciplines × Gagnant/Placé) jour après jour (J-1 → J)
-            sur l’intégralité des {fmtInt(summary.datasetStats.totalRunners)} partants ({fmtInt(summary.datasetStats.finishedRaces)} courses terminées / {fmtInt(summary.datasetStats.totalRaces)} au total)
+            Réglages essentiels à fort impact sur le ROI, le volume, le taux de succès et les mises — évalués jour après jour (J-1 → J)
+            sur {fmtInt(summary.datasetStats.totalRunners)} partants ({fmtInt(summary.datasetStats.finishedRaces)} courses terminées)
           </p>
         </div>
         <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -696,6 +606,22 @@ export function WalkForwardLabView({
                 </span>
               )}
             </div>
+            {(typeof liveMetrics.liveRacesPerDay === 'number' || typeof liveMetrics.todayBetsCount === 'number') && (
+              <div className="mt-0.5 text-[10px] leading-tight text-slate-500 dark:text-slate-400">
+                {typeof liveMetrics.liveRacesPerDay === 'number' && (
+                  <span>
+                    Live ({liveMetrics.liveDaysCount ?? 0}j) : ~{liveMetrics.liveRacesPerDay.toFixed(1)} c/j
+                    {typeof liveMetrics.liveBetsPerDay === 'number' ? ` (${liveMetrics.liveBetsPerDay.toFixed(1)} p/j)` : ''}
+                  </span>
+                )}
+                {typeof liveMetrics.liveRacesPerDay === 'number' && typeof liveMetrics.todayBetsCount === 'number' && ' · '}
+                {typeof liveMetrics.todayBetsCount === 'number' && (
+                  <span>
+                    Auj. : {liveMetrics.todayPlayedRaces ?? 0} c ({liveMetrics.todayBetsCount} p)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <div className="bg-white/80 dark:bg-slate-900/70 rounded border border-emerald-200/80 dark:border-emerald-900 px-3 py-2">
             <div className="text-[11px] text-slate-500 dark:text-slate-400">Ratio Sharpe / Drawdown</div>
@@ -711,7 +637,7 @@ export function WalkForwardLabView({
           </div>
         </div>
         <div className="text-[11px] text-slate-700 dark:text-slate-300 font-mono-num">
-          Paramètres actifs (appliqués à la simulation) : V3 Pro ({(activeEngineCfg.enableEnsembleModel !== false ? 1 : 0) + (activeEngineCfg.enablePariMutuelPoolModel !== false ? 1 : 0) + (activeEngineCfg.enablePortfolioKelly !== false ? 1 : 0) + (activeEngineCfg.enableRegimeFilter !== false ? 1 : 0) + (activeEngineCfg.enableClvCalibration !== false ? 1 : 0)}/5 blocs · Imprévisibles : {activeEngineCfg.excludeUnpredictableRaces !== false ? 'Écartées' : 'Incluses'} · Capitalisation : {activeEngineCfg.dynamicBankrollCompounding !== false ? 'Dynamique' : 'Fixe'}) · Cible {(activeEngineCfg.targetRacesPerDay ?? 0) > 0 ? `${activeEngineCfg.targetRacesPerDay} courses/j` : 'OFF'} · Réunions : {activeEngineCfg.excludeForeignRaces === true ? 'France uniquement' : 'Toutes'} · Masse : {activeEngineCfg.includeOfflinePmu === true ? 'e-PMU + Point de vente' : 'e-PMU Internet'} · Ouverture {Math.round(activeEngineCfg.recommendationOpenness ?? 50)}% · Proba min {Math.round((activeEngineCfg.minBetWinProb ?? 0) * 100)}% · EV min G/P/Exo {(activeEngineCfg.minEvWin * 100).toFixed(1)}% / {(activeEngineCfg.minEvPlace * 100).toFixed(1)}% / {(activeEngineCfg.minEvExotic * 100).toFixed(1)}% · Kelly {Math.round(activeEngineCfg.kellyFraction * 100)}% · Mise max {(activeEngineCfg.maxStakePct * 100).toFixed(1)}% · Haut taux : {activeEngineCfg.prioritizeHighHitFormats !== false ? 'Activé' : 'Désactivé'} · Anti-dérive : {activeEngineCfg.antiLateDriftFilter === true ? 'Activé' : 'Désactivé'}.
+          Réglages actifs : Formats {activeEngineCfg.enabledFormats.length}/9 · Masse {activeEngineCfg.includeOfflinePmu === true ? 'e-PMU + Point de vente' : 'e-PMU Internet'} · Ouverture {Math.round(activeEngineCfg.recommendationOpenness ?? 88)}% · EV min G/P/Exo {(activeEngineCfg.minEvWin * 100).toFixed(1)}% / {(activeEngineCfg.minEvPlace * 100).toFixed(1)}% / {(activeEngineCfg.minEvExotic * 100).toFixed(1)}% · Proba min pari {Math.round((activeEngineCfg.minBetWinProb ?? 0) * 100)}% · Scénario {Math.round((activeEngineCfg.minScenarioHitProb ?? 0.4) * 100)}% · Bankroll {activeEngineCfg.bankroll} € ({activeEngineCfg.dynamicBankrollCompounding !== false ? 'Capitalisation auto' : 'Fixe'}) · Kelly {Math.round(activeEngineCfg.kellyFraction * 100)}% · Mises ×{((activeEngineCfg.stakeScalePct ?? 100) / 100).toFixed(2)}.
         </div>
         {engineStatsBanner?.changedParams && engineStatsBanner.changedParams.length > 0 && (
           <div className="pt-1.5 border-t border-emerald-200/70 dark:border-emerald-900/70 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono-num text-emerald-900 dark:text-emerald-200">
@@ -735,192 +661,553 @@ export function WalkForwardLabView({
         onOpenHippodromes={onOpenHippodromes}
       />
 
-      {/* Controls Grid */}
+      {/* Simplified High-Impact Controls Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Optimization & Calibration */}
+        {/* Column 1: Bet Selection, Formats, EV & Probability Filters */}
         <section className="border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 p-6 space-y-5">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Apprentissage supervisé L2 & calibration
+            Sélection des paris : ROI, Volume &amp; Taux de succès
           </h2>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-              Méthode de calibration hors-échantillon (tranches de cotes)
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(['NONE', 'PLATT', 'PLATT_ISOTONIC'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => updateConfig((prev) => ({ ...prev, calibrationMode: mode }))}
-                  className={`px-3 py-2 text-xs font-medium rounded-md border transition-colors ${
-                    config.calibrationMode === mode
-                      ? 'bg-teal-700 text-white border-teal-700'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {mode === 'NONE'
-                    ? 'Brut (Sans)'
-                    : mode === 'PLATT'
-                      ? 'Platt seul'
-                      : 'Platt + Isotonique'}
-                </button>
-              ))}
-            </div>
-          </div>
-
           <div className="space-y-4">
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-slate-700 dark:text-slate-300">Régularisation L2 (λ)</span>
-                <span className="font-mono-num text-slate-900 dark:text-slate-100">{config.l2Lambda.toFixed(4)}</span>
-              </div>
-              <input
-                type="range"
-                min={0.005}
-                max={0.35}
-                step={0.005}
-                value={config.l2Lambda}
-                onChange={(e) => updateConfig((p) => ({ ...p, l2Lambda: Number(e.target.value) }))}
-                className="w-full accent-teal-700"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-slate-700 dark:text-slate-300">Taux d’apprentissage (η)</span>
-                <span className="font-mono-num text-slate-900 dark:text-slate-100">
-                  {config.learningRate.toFixed(4)}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.001}
-                max={0.03}
-                step={0.0005}
-                value={config.learningRate}
-                onChange={(e) => updateConfig((p) => ({ ...p, learningRate: Number(e.target.value) }))}
-                className="w-full accent-teal-700"
-              />
-            </div>
-
-            <div className="p-3 rounded-md border border-teal-200 dark:border-teal-800/70 bg-teal-50/70 dark:bg-teal-950/30 text-xs space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-teal-900 dark:text-teal-200">
-                  Réglage optimal 2026 (13 085 courses) : L2 = 0.1400 · η = 0.0035 · Platt
-                </span>
-                <button
-                  type="button"
-                  disabled={running || saving}
-                  onClick={() =>
-                    updateConfig((p) => ({
-                      ...p,
-                      l2Lambda: 0.14,
-                      learningRate: 0.0035,
-                      ensembleWeight: 0.20,
-                      calibrationMode: 'PLATT',
-                      minEvWin: 0.01,
-                      minEvPlace: 0.005,
-                      minEvExotic: 0.06,
-                      recommendationOpenness: 88,
-                      stakeScalePct: 100,
-                      excludeUnpredictableRaces: true,
-                      enableHippodromeBias: true,
-                      hippodromeBiasOnlyConfirmed: true,
-                    }))
-                  }
-                  className="px-2.5 py-1 text-[11px] font-medium rounded bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50 cursor-pointer"
-                >
-                  Appliquer optimal
-                </button>
-              </div>
-              <p className="text-[11px] leading-relaxed text-teal-800/90 dark:text-teal-300/90">
-                Sur l’année complète 2026 (147 497 partants), une L2 à 0.14 + η fin (0.0035) + Platt bat le marché PMU en LogLoss &amp; Brier
-                tout en offrant un volume quotidien réaliste (~1,9 course/j) et un ROI positif sur les 4 disciplines.
-              </p>
-            </div>
-
+            {/* Openness / Volume */}
             <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <label
-                  htmlFor="target-races-per-day-slider"
-                  className="font-semibold text-slate-800 dark:text-slate-200"
-                >
-                  Nombre de courses souhaité / jour
-                </label>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  Ouverture / Volume de paris
+                </span>
                 <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
-                  {activeTargetRaces === 0
-                    ? 'OFF'
-                    : `${activeTargetRaces} course${activeTargetRaces > 1 ? 's' : ''} / jour${optimizing ? ' · calcul...' : ''}`}
+                  {config.recommendationOpenness ?? 88} % ·{' '}
+                  {(config.recommendationOpenness ?? 88) <= 35
+                    ? 'Strict'
+                    : (config.recommendationOpenness ?? 88) <= 75
+                      ? 'Équilibré'
+                      : 'Ouvert (Haut Volume)'}
                 </span>
               </div>
               <input
-                id="target-races-per-day-slider"
                 type="range"
                 min={0}
-                max={30}
-                step={1}
-                disabled={running}
-                value={activeTargetRaces}
-                onChange={(e) => handleTargetRacesChange(Number(e.target.value))}
-                className="w-full accent-teal-700 cursor-pointer disabled:opacity-50"
+                max={100}
+                step={5}
+                value={config.recommendationOpenness ?? 88}
+                onChange={(e) =>
+                  updateConfig((p) => ({ ...p, recommendationOpenness: Number(e.target.value) }))
+                }
+                className="w-full accent-teal-700 cursor-pointer"
               />
-              <div className="flex justify-between text-[10px] font-mono-num text-slate-500 dark:text-slate-400">
-                <span>OFF</span>
-                <span>5</span>
-                <span>10</span>
-                <span>15</span>
-                <span>20</span>
-                <span>25</span>
-                <span>30 max</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Ajuste directement le nombre de paris retenus par journée PMU.
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      [25, 'Strict'],
+                      [65, 'Équilibré'],
+                      [88, 'Optimal'],
+                      [100, 'Max'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateConfig((p) => ({ ...p, recommendationOpenness: val }))}
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
+                        (config.recommendationOpenness ?? 88) === val
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                {activeTargetRaces === 0
-                  ? 'Mode OFF : ajustez librement les curseurs du moteur Walk-Forward (ou utilisez Auto-optimiser). Ce sont toujours les curseurs actifs du moteur qui décident des paris recommandés dans la simulation.'
-                  : `Cible ${activeTargetRaces} courses/j : le moteur ajuste automatiquement les autres paramètres Walk-Forward pour maximiser ROI et taux de succès vers ce volume${typeof liveMetrics.racesPerDay === 'number' ? ` (~${liveMetrics.racesPerDay.toFixed(1)} courses/j EV+ atteintes)` : ''}. Les paramètres Walk-Forward actifs restent la source unique pour la simulation.`}
-              </p>
             </div>
 
+            {/* Global EV Filter (-50% to +50%) */}
+            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              {(() => {
+                const evWinPct = Number((config.minEvWin * 100).toFixed(1));
+                const evPlacePct = Number((config.minEvPlace * 100).toFixed(1));
+                const evExoPct = Number((config.minEvExotic * 100).toFixed(1));
+                const evBarPct = Math.round(config.minEvWin * 100);
+                const hasDistinctEv =
+                  Math.abs(evWinPct - evPlacePct) >= 0.1 || Math.abs(evWinPct - evExoPct) >= 0.1;
+                const fmtSigned = (v: number) => `${v > 0 ? '+' : ''}${v}`;
+                const applyGlobalEvPct = (pct: number) => {
+                  const clamped = Math.max(-50, Math.min(50, pct));
+                  const ratio = Number((clamped / 100).toFixed(4));
+                  updateConfig((p) => ({
+                    ...p,
+                    minEvWin: ratio,
+                    minEvPlace: ratio,
+                    minEvExotic: ratio,
+                  }));
+                };
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        Filtre niveau d’EV minimum (-50 % à +50 %)
+                      </span>
+                      <span
+                        className={`font-mono-num font-semibold ${
+                          evBarPct < 0
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : evBarPct <= 3
+                              ? 'text-teal-800 dark:text-teal-300'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                        }`}
+                      >
+                        {hasDistinctEv ? (
+                          <>
+                            Mixte (G {fmtSigned(evWinPct)}% · P {fmtSigned(evPlacePct)}% · Exo {fmtSigned(evExoPct)}%)
+                          </>
+                        ) : (
+                          <>
+                            {evBarPct > 0 ? `+${evBarPct}` : evBarPct} % ·{' '}
+                            {evBarPct < 0
+                              ? 'Exploration (EV négative · mise min PMU)'
+                              : evBarPct === 0
+                                ? 'Équilibre (EV ≥ 0 %)'
+                                : evBarPct <= 3
+                                  ? 'Value standard'
+                                  : 'Sélectif (Haute EV)'}
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={Math.max(-50, Math.min(50, evBarPct))}
+                      onChange={(e) => applyGlobalEvPct(Number(e.target.value))}
+                      className="w-full accent-teal-700 cursor-pointer"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Sous 0 %, les paris qualifiés sont affichés à la mise minimale PMU.
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1 shrink-0">
+                        {(
+                          [
+                            [-20, '-20%'],
+                            [-5, '-5%'],
+                            [0, '0%'],
+                            [1, '+1%'],
+                            [5, '+5%'],
+                            [10, '+10%'],
+                          ] as const
+                        ).map(([val, lbl]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => applyGlobalEvPct(val)}
+                            className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                              evBarPct === val &&
+                              Math.round(config.minEvPlace * 100) === val
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            {/* Separate EV fine-tuning */}
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  EV min Gagnant (%)
+                </label>
+                <input
+                  type="number"
+                  min={-50}
+                  max={50}
+                  step={0.5}
+                  value={Number((config.minEvWin * 100).toFixed(1))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvWin: Math.max(-0.5, Math.min(0.5, v / 100)) }));
+                  }}
+                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  EV min Placé (%)
+                </label>
+                <input
+                  type="number"
+                  min={-50}
+                  max={50}
+                  step={0.5}
+                  value={Number((config.minEvPlace * 100).toFixed(1))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvPlace: Math.max(-0.5, Math.min(0.5, v / 100)) }));
+                  }}
+                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  EV min Exotiques (%)
+                </label>
+                <input
+                  type="number"
+                  min={-50}
+                  max={50}
+                  step={0.5}
+                  value={Number((config.minEvExotic * 100).toFixed(1))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvExotic: Math.max(-0.5, Math.min(0.5, v / 100)) }));
+                  }}
+                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
+                />
+              </div>
+            </div>
+
+            {/* Min Bet Win Prob (0-100%) */}
+            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  Probabilité minimale du pari (0 % à 100 %)
+                </span>
+                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
+                  {Math.round((config.minBetWinProb ?? 0) * 100)} % ·{' '}
+                  {(config.minBetWinProb ?? 0) <= 0.001
+                    ? 'Filtre off'
+                    : (config.minBetWinProb ?? 0) <= 0.25
+                      ? 'Équilibré'
+                      : 'Haute réussite'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={config.minBetWinProb ?? 0}
+                onChange={(e) =>
+                  updateConfig((p) => ({
+                    ...p,
+                    minBetWinProb: Number(Number(e.target.value).toFixed(2)),
+                  }))
+                }
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Filtre les tickets unitaires selon leur probabilité modèle (Simple, Couplé, 2sur4, Trio, Multi…).
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {(
+                    [
+                      [0, '0%'],
+                      [0.15, '15%'],
+                      [0.25, '25%'],
+                      [0.5, '50%'],
+                      [0.75, '75%'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateConfig((p) => ({ ...p, minBetWinProb: val }))}
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                        Math.abs((config.minBetWinProb ?? 0) - val) < 0.005
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Min Scenario Hit Prob (0-100%) */}
+            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              {(() => {
+                const scenProbPct = Math.round((config.minScenarioHitProb ?? 0.4) * 100);
+                const applyScenarioProbPct = (pct: number) => {
+                  const clamped = Math.max(0, Math.min(100, pct));
+                  updateConfig((p) => ({
+                    ...p,
+                    minScenarioHitProb: Number((clamped / 100).toFixed(2)),
+                  }));
+                };
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        Filtre probabilité du scénario (0 % à +100 %)
+                      </span>
+                      <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
+                        {scenProbPct} % ·{' '}
+                        {scenProbPct === 0
+                          ? 'Tous les scénarios'
+                          : scenProbPct <= 35
+                            ? 'Ouvert'
+                            : scenProbPct <= 60
+                              ? 'Équilibré'
+                              : 'Haute probabilité'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.max(0, Math.min(100, scenProbPct))}
+                      onChange={(e) => applyScenarioProbPct(Number(e.target.value))}
+                      className="w-full accent-teal-700 cursor-pointer"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Filtre les <strong>Scénarios Multi-Paris &amp; Plan du Jour</strong> selon P(≥1 gain).
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1 shrink-0">
+                        {(
+                          [
+                            [0, '0%'],
+                            [20, '20%'],
+                            [40, '40%'],
+                            [60, '60%'],
+                            [80, '80%'],
+                          ] as const
+                        ).map(([val, lbl]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => applyScenarioProbPct(val)}
+                            className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                              scenProbPct === val
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            {/* Active PMU Formats (all 9 formats kept!) */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Types de jeu PMU actifs ({config.enabledFormats.length}/{ALL_FORMATS.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateConfig((p) => ({ ...p, enabledFormats: [...ALL_FORMATS] }))}
+                  className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                >
+                  Tout activer
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {ALL_FORMATS.map((fmt) => {
+                  const active = config.enabledFormats.includes(fmt);
+                  return (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => toggleFormat(fmt)}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200 border-teal-400 dark:border-teal-700'
+                          : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      {FORMAT_LABELS[fmt]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Column 2: Bankroll, Stake Sizing, Pool & Risk */}
+        <section className="border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 p-6 space-y-5">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Capital, ajustement des mises &amp; masse PMU
+          </h2>
+
+          <div className="space-y-4">
+            {/* Bankroll */}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Bankroll de référence (€)
+              </label>
+              <input
+                type="number"
+                min={50}
+                max={50000}
+                step={50}
+                value={config.bankroll}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) updateConfig((p) => ({ ...p, bankroll: Math.max(50, Math.min(50000, v)) }));
+                }}
+                className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                {([100, 200, 500, 1000] as const).map((bk) => (
+                  <button
+                    key={bk}
+                    type="button"
+                    onClick={() => updateConfig((p) => ({ ...p, bankroll: bk }))}
+                    className={`px-2 py-0.5 text-[11px] font-mono-num rounded border cursor-pointer transition-colors ${
+                      Math.abs(config.bankroll - bk) < 1
+                        ? 'bg-teal-700 text-white border-teal-700'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {bk} €
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Dynamic Bankroll Compounding (+40% profit lever) */}
             <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Filtrer les courses étrangères (France uniquement)
+                  Réinvestissement automatique des gains (Capitalisation)
                 </div>
                 <div className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                  {config.excludeForeignRaces === true
-                    ? 'Activé : aucune mise recommandée ni pari automatique sur les réunions hors France (Maroc, Chili, Pays-Bas, Belgique, etc.).'
-                    : 'Désactivé : les réunions étrangères restent analysées avec garde-fous renforcés (EV majorée et mises réduites). Activez pour jouer uniquement en France (FRA).'}
+                  Recalcule les mises Kelly sur votre bankroll vivante (croissance composée en gains, frein automatique en baisse).
                 </div>
               </div>
               <button
                 type="button"
                 disabled={running || optimizing}
-                aria-pressed={config.excludeForeignRaces === true}
+                aria-pressed={config.dynamicBankrollCompounding !== false}
                 onClick={() =>
                   updateConfig((p) => ({
                     ...p,
-                    excludeForeignRaces: !(p.excludeForeignRaces === true),
+                    dynamicBankrollCompounding: !(p.dynamicBankrollCompounding !== false),
                   }))
                 }
                 className={`px-3.5 py-1.5 text-xs font-semibold rounded border shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
-                  config.excludeForeignRaces === true
+                  config.dynamicBankrollCompounding !== false
                     ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
                     : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                 }`}
               >
-                {config.excludeForeignRaces === true ? 'France uniquement' : 'Toutes réunions'}
+                {config.dynamicBankrollCompounding !== false ? 'Dynamique' : 'Bankroll fixe'}
               </button>
             </div>
 
+            {/* Kelly Fraction */}
+            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+              <div className="flex justify-between text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">Fraction de Kelly (α)</span>
+                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
+                  {Math.round(config.kellyFraction * 100)} % Kelly
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.05}
+                max={0.6}
+                step={0.05}
+                value={config.kellyFraction}
+                onChange={(e) => updateConfig((p) => ({ ...p, kellyFraction: Number(e.target.value) }))}
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <div className="flex justify-between text-[10px] font-mono-num text-slate-500 dark:text-slate-400">
+                <span>5 % (Prudent)</span>
+                <span>25 % (Optimal)</span>
+                <span>60 % (Agressif)</span>
+              </div>
+            </div>
+
+            {/* Stake Scaling Multiplier */}
+            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  Ajustement global des mises jouées
+                </span>
+                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
+                  {Math.round(config.stakeScalePct ?? 100)} % (×{((config.stakeScalePct ?? 100) / 100).toFixed(2)})
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={300}
+                step={5}
+                value={Math.max(0, Math.min(300, Math.round(config.stakeScalePct ?? 100)))}
+                onChange={(e) =>
+                  updateConfig((p) => ({
+                    ...p,
+                    stakeScalePct: Math.max(0, Math.min(300, Math.round(Number(e.target.value)))),
+                  }))
+                }
+                className="w-full accent-teal-700 cursor-pointer"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Multiplie toutes les sommes jouées (Kelly, Auto-paris &amp; Scénarios) de 0 % à 300 %.
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      [50, '50%'],
+                      [75, '75%'],
+                      [100, '100%'],
+                      [150, '150%'],
+                      [200, '200%'],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateConfig((p) => ({ ...p, stakeScalePct: val }))}
+                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
+                        Math.round(config.stakeScalePct ?? 100) === val
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Pool choice: e-PMU vs PMU Offline */}
             <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Ajouter PMU Point de vente (en plus d’e-PMU Internet)
+                  Masse de jeu (e-PMU / Point de vente)
                 </div>
                 <div className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
                   {config.includeOfflinePmu === true
-                    ? 'Activé : le moteur compare la cote e-PMU Internet et la cote PMU Point de vente, puis retient la meilleure masse disponible sur chaque ticket.'
-                    : 'Désactivé (priorité e-PMU Internet) : les cotes et l’EV sont calculées en priorité sur la masse e-PMU Internet (pmu.fr). Activez pour inclure aussi le réseau Point de vente.'}
+                    ? 'Compare e-PMU Internet et PMU Point de vente pour retenir la meilleure cote disponible.'
+                    : 'Calcule les cotes et l’EV sur e-PMU Internet (pmu.fr) en priorité.'}
                 </div>
               </div>
               <button
@@ -942,399 +1229,24 @@ export function WalkForwardLabView({
                 {config.includeOfflinePmu === true ? 'e-PMU + Point de vente' : 'e-PMU Internet seul'}
               </button>
             </div>
-          </div>
-        </section>
 
-        {/* Kelly Sizing & EV Thresholds */}
-        <section className="border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 p-6 space-y-5">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Seuils EV séparés &amp; gestion de mise Kelly fractionné
-          </h2>
-
-          <div className="space-y-4">
-            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  Ouverture des paris recommandés Prob QG
+            {/* Flexi 50% shortcut */}
+            <label className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Flexi 50 % automatique sur combinés
                 </span>
-                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
-                  {config.recommendationOpenness ?? 50} % ·{' '}
-                  {(config.recommendationOpenness ?? 50) <= 25
-                    ? 'Strict (Historique)'
-                    : (config.recommendationOpenness ?? 50) <= 65
-                      ? 'Équilibré Pro'
-                      : 'Ouvert (Haut Volume)'}
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Divise le coût des tickets multi-chevaux (Couplé, Trio, Multi, Pick5, Quinté+)
                 </span>
               </div>
               <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={config.recommendationOpenness ?? 50}
-                onChange={(e) =>
-                  updateConfig((p) => ({ ...p, recommendationOpenness: Number(e.target.value) }))
-                }
-                className="w-full accent-teal-700 cursor-pointer"
+                type="checkbox"
+                checked={config.preferFlexi !== false}
+                onChange={(e) => updateConfig((p) => ({ ...p, preferFlexi: e.target.checked }))}
+                className="w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0"
               />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Pilote l’élasticité des seuils EV, la zone 2.1–3.2, l’arrondi mise base PMU et les tickets combinés.
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {(
-                    [
-                      [0, 'Strict'],
-                      [50, 'Équilibré'],
-                      [100, 'Ouvert'],
-                    ] as const
-                  ).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => updateConfig((p) => ({ ...p, recommendationOpenness: val }))}
-                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors ${
-                        (config.recommendationOpenness ?? 50) === val
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Priorité automatique aux formats à fort taux (courses ouvertes)
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Sur courses ouvertes ou ≥ 13 partants : privilégie Simple Placé, Couplé Placé et 2sur4 et resserre le Simple Gagnant. Activez ou désactivez puis recalculez pour mesurer l’impact réel sur le Track-Record.
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-pressed={config.prioritizeHighHitFormats !== false}
-                onClick={() =>
-                  updateConfig((p) => ({
-                    ...p,
-                    prioritizeHighHitFormats: !(p.prioritizeHighHitFormats !== false),
-                  }))
-                }
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded border shrink-0 cursor-pointer transition-colors ${
-                  config.prioritizeHighHitFormats !== false
-                    ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
-                    : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                }`}
-              >
-                {config.prioritizeHighHitFormats !== false ? 'Activé' : 'Désactivé'}
-              </button>
-            </div>
-
-            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Filtre anti-dérive tardive
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Écarte les chevaux en dérive marquée entre T-30, T-5 et le départ afin d’éviter les faux signaux d’EV gonflés par la hausse tardive des cotes. Activez ou désactivez puis recalculez pour vérifier l’efficacité.
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-pressed={config.antiLateDriftFilter === true}
-                onClick={() =>
-                  updateConfig((p) => ({
-                    ...p,
-                    antiLateDriftFilter: !(p.antiLateDriftFilter === true),
-                  }))
-                }
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded border shrink-0 cursor-pointer transition-colors ${
-                  config.antiLateDriftFilter === true
-                    ? 'bg-teal-700 hover:bg-teal-800 text-white border-teal-700'
-                    : 'bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                }`}
-              >
-                {config.antiLateDriftFilter === true ? 'Activé' : 'Désactivé'}
-              </button>
-            </div>
-
-            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  Seuil min de probabilité de victoire du pari
-                </span>
-                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
-                  {Math.round((config.minBetWinProb ?? 0) * 100)} % ·{' '}
-                  {(config.minBetWinProb ?? 0) <= 0.001
-                    ? 'Filtre off'
-                    : (config.minBetWinProb ?? 0) < 0.15
-                      ? 'Souple'
-                      : (config.minBetWinProb ?? 0) <= 0.25
-                        ? 'Recommandé (Équilibre)'
-                        : 'Sélectif (Haute réussite)'}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={0.75}
-                step={0.01}
-                value={config.minBetWinProb ?? 0}
-                onChange={(e) =>
-                  updateConfig((p) => ({
-                    ...p,
-                    minBetWinProb: Number(Number(e.target.value).toFixed(2)),
-                  }))
-                }
-                className="w-full accent-teal-700 cursor-pointer"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Exige une probabilité modèle minimale sur chaque ticket avant sélection (Simple, Couplé, 2sur4, Trio, Multi…).
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {(
-                    [
-                      [0, '0% (Off)'],
-                      [0.15, '15%'],
-                      [0.25, '25%'],
-                      [0.35, '35%'],
-                      [0.5, '50%'],
-                    ] as const
-                  ).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => updateConfig((p) => ({ ...p, minBetWinProb: val }))}
-                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
-                        Math.abs((config.minBetWinProb ?? 0) - val) < 0.005
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium text-slate-700 dark:text-slate-300">Fraction de Kelly (α)</span>
-                <span className="font-mono-num text-slate-900 dark:text-slate-100">
-                  {Math.round(config.kellyFraction * 100)} % Kelly
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.05}
-                max={0.6}
-                step={0.05}
-                value={config.kellyFraction}
-                onChange={(e) => updateConfig((p) => ({ ...p, kellyFraction: Number(e.target.value) }))}
-                className="w-full accent-teal-700"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  EV min Gagnant (%)
-                </label>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={35}
-                  step={0.5}
-                  value={Number((config.minEvWin * 100).toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvWin: Math.max(0.005, Math.min(0.35, v / 100)) }));
-                  }}
-                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  EV min Placé (%)
-                </label>
-                <input
-                  type="number"
-                  min={0.3}
-                  max={30}
-                  step={0.2}
-                  value={Number((config.minEvPlace * 100).toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvPlace: Math.max(0.003, Math.min(0.3, v / 100)) }));
-                  }}
-                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  EV min Exotiques (%)
-                </label>
-                <input
-                  type="number"
-                  min={2}
-                  max={45}
-                  step={0.5}
-                  value={Number((config.minEvExotic * 100).toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, minEvExotic: Math.max(0.02, Math.min(0.45, v / 100)) }));
-                  }}
-                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Bankroll de référence (€)
-                </label>
-                <input
-                  type="number"
-                  min={50}
-                  max={50000}
-                  step={50}
-                  value={config.bankroll}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, bankroll: Math.max(50, Math.min(50000, v)) }));
-                  }}
-                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                  {([100, 200, 500, 1000] as const).map((bk) => (
-                    <button
-                      key={bk}
-                      type="button"
-                      onClick={() => updateConfig((p) => ({ ...p, bankroll: bk }))}
-                      className={`px-2 py-0.5 text-[11px] font-mono-num rounded border cursor-pointer transition-colors ${
-                        Math.abs(config.bankroll - bk) < 1
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {bk} €
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Plafond mise global (% BK)
-                </label>
-                <input
-                  type="number"
-                  min={0.5}
-                  max={6}
-                  step={0.5}
-                  value={Number((config.maxStakePct * 100).toFixed(1))}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v)) updateConfig((p) => ({ ...p, maxStakePct: Math.max(0.005, Math.min(0.06, v / 100)) }));
-                  }}
-                  className="w-full px-3 py-1.5 text-sm font-mono-num bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md"
-                />
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  Ajustement global des mises jouées (réduire ou augmenter)
-                </span>
-                <span className="font-mono-num font-semibold text-teal-800 dark:text-teal-300">
-                  {Math.round(config.stakeScalePct ?? 100)} % (×{((config.stakeScalePct ?? 100) / 100).toFixed(2)}) ·{' '}
-                  {(config.stakeScalePct ?? 100) <= 0
-                    ? '0 € (Aucun ticket)'
-                    : `${Math.min(config.bankroll * 0.25, (config.bankroll * (config.maxStakePct ?? 0.03) * (config.stakeScalePct ?? 100)) / 100).toFixed(1)} € max/ticket`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={300}
-                step={5}
-                value={Math.max(0, Math.min(300, Math.round(config.stakeScalePct ?? 100)))}
-                onChange={(e) =>
-                  updateConfig((p) => ({
-                    ...p,
-                    stakeScalePct: Math.max(0, Math.min(300, Math.round(Number(e.target.value)))),
-                  }))
-                }
-                className="w-full accent-teal-700 cursor-pointer"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Réduit (&lt;100 %) ou augmente (&gt;100 %) proportionnellement les mises jouées (Kelly, Auto-paris &amp; Scénarios) de 0 % à 300 %.
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {(
-                    [
-                      [0, '0%'],
-                      [50, '50%'],
-                      [75, '75%'],
-                      [100, '100%'],
-                      [150, '150%'],
-                      [200, '200%'],
-                      [300, '300%'],
-                    ] as const
-                  ).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => updateConfig((p) => ({ ...p, stakeScalePct: val }))}
-                      className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer transition-colors whitespace-nowrap ${
-                        Math.round(config.stakeScalePct ?? 100) === val
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Active PMU Formats */}
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-              Formats PMU actifs dans le sélecteur
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {ALL_FORMATS.map((fmt) => {
-                const active = config.enabledFormats.includes(fmt);
-                return (
-                  <button
-                    key={fmt}
-                    type="button"
-                    onClick={() => toggleFormat(fmt)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded border text-left transition-colors ${
-                      active
-                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200 border-teal-400 dark:border-teal-700'
-                        : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    {FORMAT_LABELS[fmt]}
-                  </button>
-                );
-              })}
-            </div>
+            </label>
           </div>
         </section>
       </div>
@@ -1643,11 +1555,11 @@ export function WalkForwardLabView({
               </div>
               <input
                 type="range"
-                min={0.25}
-                max={0.75}
+                min={0}
+                max={1}
                 step={0.01}
-                value={config.minScenarioHitProb ?? 0.48}
-                onChange={(e) => updateConfig((p) => ({ ...p, minScenarioHitProb: Number(e.target.value) }))}
+                value={config.minScenarioHitProb ?? 0.4}
+                onChange={(e) => updateConfig((p) => ({ ...p, minScenarioHitProb: Number(Number(e.target.value).toFixed(2)) }))}
                 className="w-full accent-teal-700"
               />
             </div>

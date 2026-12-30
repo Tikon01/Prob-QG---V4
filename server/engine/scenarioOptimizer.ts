@@ -1219,10 +1219,12 @@ export function buildRaceScenarioBundle(
           const rule = PMU_RULES[leg.format];
           const step = leg.isFlexi || (rule && rule.stakeStepEur === 0.5) ? 0.5 : 1;
           const nextStake = Number((Math.round((leg.stake * boost) / step) * step).toFixed(2));
+          const finalStake = Math.max(leg.stake, nextStake);
+          const unitStake = finalStake / Math.max(1, leg.combinationsCount);
           return {
             ...leg,
-            stake: Math.max(leg.stake, nextStake),
-            potentialPayout: Number((Math.max(leg.stake, nextStake) * leg.estOdds).toFixed(2)),
+            stake: finalStake,
+            potentialPayout: Number((unitStake * leg.estOdds).toFixed(2)),
           };
         });
         const metrics = evaluateScenarioPortfolio(boostedLegs, orders, effRunners, isEventRace);
@@ -1248,6 +1250,9 @@ export function buildRaceScenarioBundle(
     };
     return scoreOf(b) - scoreOf(a);
   });
+
+  const minScenarioProb = Math.max(0, Math.min(1, config.minScenarioHitProb ?? 0.4));
+  const filteredScenarios = scenarios.filter((s) => s.hitAnyProb >= minScenarioProb);
 
   return {
     race,
@@ -1275,7 +1280,7 @@ export function buildRaceScenarioBundle(
       fairWinOdds: Number((1 / Math.max(0.008, r.winProb)).toFixed(2)),
       winEv: r.winEv,
     })),
-    scenarios,
+    scenarios: filteredScenarios,
   };
 }
 
@@ -1314,12 +1319,16 @@ export function buildDailyProPlan(
     const chosen =
       eligible[0] ||
       b.scenarios.find((s) => s.hitAnyProb >= minHitProb) ||
-      (b.readabilityScore >= 52 ? b.scenarios[0] : null);
+      null;
     if (!chosen) continue;
 
-    // Require positive or near-positive expected value for conservative/balanced daily income
-    if (riskProfile === 'CONSERVATIVE' && chosen.expectedRoiPct < -8) continue;
-    if (riskProfile === 'BALANCED' && chosen.expectedRoiPct < -12) continue;
+    // Require positive or near-positive expected value for conservative/balanced daily income,
+    // while honoring lower EV thresholds if the user explicitly slides the EV filter below -8% / -12%
+    const userMinEvPct = Math.round(Math.min(config.minEvWin, config.minEvPlace) * 100);
+    const conservativeFloor = Math.min(-8, userMinEvPct);
+    const balancedFloor = Math.min(-12, userMinEvPct);
+    if (riskProfile === 'CONSERVATIVE' && chosen.expectedRoiPct < conservativeFloor) continue;
+    if (riskProfile === 'BALANCED' && chosen.expectedRoiPct < balancedFloor) continue;
 
     const rankScore =
       b.readabilityScore * 0.42 +

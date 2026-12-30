@@ -202,7 +202,8 @@ function buildRecommendationReason(ticket: RecommendedTicket, race: RaceDetail):
   if (ticket.format === 'SIMPLE_GAGNANT' && selectedRunners[0]) {
     const r = selectedRunners[0];
     const reasons = collectRunnerReasons(r, race.discipline);
-    const core = `${r.horseName} : prob. modèle ${(r.winProb * 100).toFixed(1)}% vs ${(r.marketWinProb * 100).toFixed(1)}% implicite à cote ${r.currentOdds.toFixed(1)} (EV +${evPct}%).`;
+    const effOdds = r.pricingWinOdds && r.pricingWinOdds > 1.01 ? r.pricingWinOdds : r.currentOdds;
+    const core = `${r.horseName} : prob. modèle ${(r.winProb * 100).toFixed(1)}% vs ${(r.marketWinProb * 100).toFixed(1)}% implicite à cote ${effOdds.toFixed(1)} (EV +${evPct}%).`;
     return reasons.length > 0
       ? `${core} Facteurs : ${reasons.join(', ')}.`
       : `${core} Décote du marché détectée par la calibration Kelly.`;
@@ -866,9 +867,11 @@ export function SimulatorView({
         placeProb: number;
         winEv: number;
         currentOdds: number;
+        pricingWinOdds: number;
       }
     >();
     for (const r of raceDetail?.runners || []) {
+      const pricingWinOdds = r.pricingWinOdds && r.pricingWinOdds > 1.01 ? r.pricingWinOdds : r.currentOdds;
       map.set(r.numPmu, {
         winProb: r.winProb,
         prevWinProb: r.prevWinProb ?? r.winProb,
@@ -877,6 +880,7 @@ export function SimulatorView({
         placeProb: r.placeProb,
         winEv: r.winEv,
         currentOdds: r.currentOdds,
+        pricingWinOdds,
       });
     }
     return map;
@@ -1244,10 +1248,7 @@ export function SimulatorView({
   const handlePlaceBet = async (e: FormEvent) => {
     e.preventDefault();
     if (!raceDetail || !pmuValidation.valid) return;
-    if (!raceBettingStatus.allowed) {
-      setFeedback(raceBettingStatus.reason || 'Mises fermées : le départ de la course est atteint.');
-      return;
-    }
+    const isPostStartTest = !raceBettingStatus.allowed;
     const sig = getTicketSignature(betFormat, selectedNums);
     const rk = typeof raceDetail.raceKey === 'string' ? raceDetail.raceKey.trim().toUpperCase() : '';
     const alreadyPlaced = Boolean(
@@ -1267,11 +1268,15 @@ export function SimulatorView({
         betFormat,
         selection: selectedNums,
         stake,
+        ...(isPostStartTest ? { allowPostStartTest: true } : {}),
       });
       appendLocalSimulationBet(bet);
       setSelectedNums([]);
+      const prefix = bet.isPostStartTest
+        ? 'Test d’intuition enregistré (cotes avant départ · hors moteur)'
+        : 'Pari fictif enregistré';
       setFeedback(
-        `Pari fictif enregistré (${PMU_RULES[bet.betFormat]?.label ?? bet.betFormat}) · ${bet.selectionLabel} · Statut ${bet.status === 'PENDING' ? 'En attente' : bet.status === 'WON' ? `Gagnant (+${bet.netProfit.toFixed(2)} €)` : `Perdant (${bet.netProfit.toFixed(2)} €)`}.`,
+        `${prefix} (${PMU_RULES[bet.betFormat]?.label ?? bet.betFormat}) · ${bet.selectionLabel} · Statut ${bet.status === 'PENDING' ? 'En attente' : bet.status === 'WON' ? `Gagnant (+${bet.netProfit.toFixed(2)} €)` : `Perdant (${bet.netProfit.toFixed(2)} €)`}.`,
       );
       await loadAll();
     } catch (err) {
@@ -1410,7 +1415,7 @@ export function SimulatorView({
       setRecFeedback({
         type: 'err',
         text: isIOSDevice && !isStandalonePwa
-          ? 'Sur iPhone/iPad, ajoutez d’abord l’application à l’écran d’accueil (Partager → Sur l’écran d’accueil), puis ouvrez-la depuis l’icône Prob QG.'
+          ? 'Sur iPhone/iPad, ajoutez d’abord l’application à l’écran d’accueil (Partager → Sur l’écran d’accueil), puis ouvrez-la depuis l’icône Prob QG - V4.'
           : 'Ce navigateur ne prend pas en charge les notifications Push Web.',
       });
       return;
@@ -2053,8 +2058,8 @@ export function SimulatorView({
           vb = pb?.winProbChangePct ?? b.winProbChangePct ?? 0;
           break;
         case 'currentOdds':
-          va = pa?.currentOdds ?? a.currentOdds;
-          vb = pb?.currentOdds ?? b.currentOdds;
+          va = pa?.pricingWinOdds ?? a.pricingWinOdds ?? a.currentOdds;
+          vb = pb?.pricingWinOdds ?? b.pricingWinOdds ?? b.currentOdds;
           break;
         case 'winEv':
           va = pa?.winEv ?? a.winEv;
@@ -2443,7 +2448,7 @@ export function SimulatorView({
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Paris recommandés par Prob QG (Validation directe par course)
+              Paris recommandés par Prob QG - V4 (Validation directe par course)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Sélections du jour filtrées à espérance positive (EV +) et strictement conformes aux règles PMU.
@@ -2834,7 +2839,7 @@ export function SimulatorView({
                     Ouvrez <strong>Telegram</strong>, recherchez <strong>@BotFather</strong> (compte certifié bleu) et envoyez la commande <code className="font-mono-num px-1 py-0.5 bg-slate-200/70 dark:bg-slate-800 rounded">/newbot</code>.
                   </li>
                   <li>
-                    Donnez un nom (ex. <em>Prob QG Paris</em>) puis un identifiant finissant par <code className="font-mono-num px-1 py-0.5 bg-slate-200/70 dark:bg-slate-800 rounded">bot</code> (ex. <em>probqg_alertes_bot</em>). BotFather vous répond avec votre <strong>Bot Token</strong> (ex. <code className="font-mono-num">7123456:AAH...</code>).
+                    Donnez un nom (ex. <em>Prob QG - V4 Paris</em>) puis un identifiant finissant par <code className="font-mono-num px-1 py-0.5 bg-slate-200/70 dark:bg-slate-800 rounded">bot</code> (ex. <em>probqg_alertes_bot</em>). BotFather vous répond avec votre <strong>Bot Token</strong> (ex. <code className="font-mono-num">7123456:AAH...</code>).
                   </li>
                   <li>
                     Ouvrez votre nouveau bot (lien <code className="font-mono-num">t.me/...</code> donné par BotFather) et appuyez sur <strong>Démarrer</strong> (ou envoyez <code className="font-mono-num">/start</code>).
@@ -2943,7 +2948,7 @@ export function SimulatorView({
                       <strong>Sur Android (Chrome)</strong> : ouvrez l’URL de l’application directement dans Chrome sur votre téléphone, puis appuyez sur <strong>Activer sur cet appareil</strong>.
                     </li>
                     <li>
-                      <strong>Sur iPhone / iPad (Safari)</strong> : ouvrez l’URL de l’application dans Safari, touchez <strong>Partager</strong> → <strong>Sur l’écran d’accueil</strong>, ouvrez l’icône <strong>Prob QG</strong>, puis touchez <strong>Activer sur cet appareil</strong>.
+                      <strong>Sur iPhone / iPad (Safari)</strong> : ouvrez l’URL de l’application dans Safari, touchez <strong>Partager</strong> → <strong>Sur l’écran d’accueil</strong>, ouvrez l’icône <strong>Prob QG - V4</strong>, puis touchez <strong>Activer sur cet appareil</strong>.
                     </li>
                     <li>
                       Appuyez sur <strong>Tester Push</strong> : vous recevez immédiatement la notification ({leadSecDraft} s avant départ).
@@ -3228,7 +3233,7 @@ export function SimulatorView({
                 1. Choisir une course et vos chevaux
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Cotes PMU comparées aux probabilités calibrées Prob QG. Cliquez sur un en-tête pour trier les colonnes.
+                Cotes PMU comparées aux probabilités calibrées Prob QG - V4. Cliquez sur un en-tête pour trier les colonnes.
               </p>
             </div>
 
@@ -3450,7 +3455,12 @@ export function SimulatorView({
                       const pred = runnerPredMap.get(ru.numPmu);
                       const selIdx = selectedNums.indexOf(ru.numPmu);
                       const checked = selIdx !== -1;
-                      const evPct = pred ? Math.round(pred.winEv * 100) : 0;
+                      const pricingOdds = pred?.pricingWinOdds ?? (ru.pricingWinOdds && ru.pricingWinOdds > 1.01 ? ru.pricingWinOdds : ru.currentOdds);
+                      const hasDistinctOnlineOdds = Math.abs(pricingOdds - ru.currentOdds) >= 0.05;
+                      const evPctNum = pred ? Number((pred.winEv * 100).toFixed(1)) : 0;
+                      const evFormulaTitle = pred
+                        ? `EV Simple Gagnant = (${(pred.winProb * 100).toFixed(2)}% × ${pricingOdds.toFixed(2)}) − 1 = ${evPctNum > 0 ? '+' : ''}${evPctNum.toFixed(1)}%`
+                        : undefined;
                       const probDelta = pred?.winProbDelta ?? 0;
                       const changePct = pred?.winProbChangePct ?? 0;
                       const probTrend =
@@ -3529,17 +3539,25 @@ export function SimulatorView({
                               <span className="text-slate-400">—</span>
                             )}
                           </td>
-                          <td className="py-2 px-2 text-right font-mono-num tabular-nums font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                            {fmtOdds(ru.currentOdds)}
+                          <td className="py-2 px-2 text-right font-mono-num tabular-nums whitespace-nowrap">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                              {fmtOdds(pricingOdds)}
+                            </div>
+                            {hasDistinctOnlineOdds && (
+                              <div className="text-[10px] text-teal-600 dark:text-teal-400">
+                                e-PMU (PMU {fmtOdds(ru.currentOdds)})
+                              </div>
+                            )}
                           </td>
                           <td
+                            title={evFormulaTitle}
                             className={`py-2 pl-2 pr-3 text-right font-mono-num tabular-nums whitespace-nowrap ${
-                              evPct > 0
+                              evPctNum > 0
                                 ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                                 : 'text-slate-500 dark:text-slate-400'
                             }`}
                           >
-                            {pred ? `${evPct > 0 ? '+' : ''}${evPct}%` : '—'}
+                            {pred ? `${evPctNum > 0 ? '+' : ''}${evPctNum.toFixed(1)}%` : '—'}
                           </td>
                         </tr>
                       );
@@ -3568,7 +3586,7 @@ export function SimulatorView({
                 onClick={handleLoadTurfProbTicket}
                 className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 underline cursor-pointer"
               >
-                {raceBettingStatus.allowed ? 'Ticket Prob QG' : 'Ticket Prob QG (info)'}
+                {raceBettingStatus.allowed ? 'Ticket Prob QG - V4' : 'Ticket Prob QG - V4 (info)'}
               </button>
             )}
           </div>
@@ -3678,8 +3696,7 @@ export function SimulatorView({
 
             <div className="grid grid-cols-3 gap-2">
               {QUICK_STAKES.map((amt) => {
-                const disabled =
-                  amt < minAllowedStake || (raceBettingStatus.allowed && amt > wallet.availableBalance + 0.001);
+                const disabled = amt < minAllowedStake || amt > wallet.availableBalance + 0.001;
                 return (
                   <button
                     key={amt}
@@ -3701,7 +3718,7 @@ export function SimulatorView({
             </div>
 
             {!QUICK_STAKES.includes(fullTariffEur) &&
-              (!raceBettingStatus.allowed || fullTariffEur <= wallet.availableBalance) && (
+              fullTariffEur <= wallet.availableBalance && (
               <button
                 type="button"
                 onClick={() => setStake(fullTariffEur)}
@@ -3805,11 +3822,7 @@ export function SimulatorView({
                 id="sim-stake-input"
                 type="number"
                 min={0}
-                max={
-                  raceBettingStatus.allowed
-                    ? Math.max(minAllowedStake, Math.floor(wallet.availableBalance))
-                    : 10000
-                }
+                max={Math.max(minAllowedStake, Math.floor(wallet.availableBalance))}
                 step={activeRule.stakeStepEur}
                 value={stake}
                 onChange={(e) => setStake(Number(e.target.value))}
@@ -3826,7 +3839,7 @@ export function SimulatorView({
                       {activeRule.orderSensitivePayout
                         ? 'Gain estimé selon rang d’arrivée (par combi)'
                         : 'Gain potentiel estimé'}
-                      {!raceBettingStatus.allowed ? ' (à titre indicatif · mises fermées)' : ''}
+                      {!raceBettingStatus.allowed ? ' (cotes avant départ · test hors moteur)' : ''}
                     </span>
                     <span className="font-mono-num tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                       {(unitStakeEur * ticketMetricsPreview.estOdds).toFixed(2)} €
@@ -3886,9 +3899,12 @@ export function SimulatorView({
             )}
           </div>
 
-          {raceDetail && !raceBettingStatus.allowed && raceBettingStatus.reason && (
-            <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg px-3 py-2 font-semibold">
-              {raceBettingStatus.reason}
+          {raceDetail && !raceBettingStatus.allowed && (
+            <div className="text-xs text-indigo-800 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-lg px-3 py-2">
+              <span className="font-semibold">
+                {raceDetail.isFinished ? 'Course terminée' : 'Départ dépassé'} · Mode test d’intuition :
+              </span>{' '}
+              validation autorisée avec les cotes avant départ pour vérifier votre prono (exclu du moteur et de l’apprentissage).
             </div>
           )}
 
@@ -3898,7 +3914,7 @@ export function SimulatorView({
             </div>
           )}
 
-          {(!raceDetail || raceBettingStatus.allowed) && !pmuValidation.valid && pmuValidation.reason && (
+          {!pmuValidation.valid && pmuValidation.reason && (
             <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
               {pmuValidation.reason}
             </div>
@@ -3915,24 +3931,25 @@ export function SimulatorView({
             disabled={
               submitting ||
               !raceDetail ||
-              !raceBettingStatus.allowed ||
               !formatEligible ||
               !pmuValidation.valid ||
               stake > wallet.availableBalance + 0.001
             }
-            className="w-full py-2.5 px-4 text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-600 dark:disabled:text-slate-400 rounded-lg transition-colors cursor-pointer"
+            className={`w-full py-2.5 px-4 text-sm font-medium text-white disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-600 dark:disabled:text-slate-400 rounded-lg transition-colors cursor-pointer ${
+              raceDetail && !raceBettingStatus.allowed
+                ? 'bg-indigo-700 hover:bg-indigo-800'
+                : 'bg-emerald-700 hover:bg-emerald-800'
+            }`}
           >
             {submitting
               ? 'Validation...'
-              : raceDetail && !raceBettingStatus.allowed
-                ? raceDetail.isFinished
-                  ? 'Course terminée · Mises fermées'
-                  : 'Départ atteint · Mises fermées'
-                : stake > wallet.availableBalance + 0.001
-                  ? 'Solde portefeuille insuffisant'
-                  : formatEligible
-                    ? 'Valider le ticket fictif'
-                    : 'Formule fermée sur cette course'}
+              : stake > wallet.availableBalance + 0.001
+                ? 'Solde portefeuille insuffisant'
+                : !formatEligible
+                  ? 'Formule fermée sur cette course'
+                  : raceDetail && !raceBettingStatus.allowed
+                    ? 'Tester mon intuition (cotes avant départ · hors moteur)'
+                    : 'Valider le ticket fictif'}
           </button>
         </form>
       </div>
@@ -4221,7 +4238,7 @@ export function SimulatorView({
                   </th>
                   <th
                     className="py-2.5 px-2.5 text-center whitespace-nowrap"
-                    title="M = pari manuel placé hors recommandation Prob QG (vert si gagnant, rouge si perdant)"
+                    title="M = pari manuel placé hors recommandation Prob QG - V4 (vert si gagnant, rouge si perdant)"
                   >
                     Hors rec.
                   </th>
@@ -4260,6 +4277,14 @@ export function SimulatorView({
                           {b.autoPlaced && (
                             <div className="text-[10px] font-mono-num text-teal-700 dark:text-teal-400 font-medium">
                               Auto T-{autoBetLeadSec}s
+                            </div>
+                          )}
+                          {b.isPostStartTest && (
+                            <div
+                              title="Ticket test d’intuition validé après l’heure de départ avec les cotes avant départ · exclu de l’apprentissage du moteur"
+                              className="text-[10px] font-mono-num text-indigo-700 dark:text-indigo-400 font-medium"
+                            >
+                              Test post-départ · hors moteur
                             </div>
                           )}
                         </td>
@@ -4327,10 +4352,10 @@ export function SimulatorView({
                             <span
                               title={
                                 b.status === 'WON'
-                                  ? 'Pari manuel hors recommandation Prob QG (gagnant)'
+                                  ? 'Pari manuel hors recommandation Prob QG - V4 (gagnant)'
                                   : b.status === 'LOST'
-                                    ? 'Pari manuel hors recommandation Prob QG (perdant)'
-                                    : 'Pari manuel hors recommandation Prob QG (en attente)'
+                                    ? 'Pari manuel hors recommandation Prob QG - V4 (perdant)'
+                                    : 'Pari manuel hors recommandation Prob QG - V4 (en attente)'
                               }
                               className={`font-mono-num font-bold ${
                                 b.status === 'WON'

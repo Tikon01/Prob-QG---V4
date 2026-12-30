@@ -79,7 +79,7 @@ test('firestore.rules enforces Eight Pillars security invariants', () => {
   }
 });
 
-test('EngineSettings sanitization enforces 200€ default and 0-100% stakeScalePct', () => {
+test('EngineSettings sanitization enforces 200€ default and 0-300% stakeScalePct', () => {
   const baseCfg = {
     l2Lambda: 12,
     learningRate: 0.06,
@@ -97,8 +97,16 @@ test('EngineSettings sanitization enforces 200€ default and 0-100% stakeScaleP
 
   const sanitized = sanitizeEngineSettingsForFirestore('user_123', baseCfg, '2026-12-17T00:00:00.000Z', true);
   assert.equal(sanitized.bankroll, 200);
-  assert.equal(sanitized.stakeScalePct, 100);
+  assert.equal(sanitized.stakeScalePct, 140);
   assert.equal('pmuPool' in sanitized, false);
+
+  const clampedHigh = sanitizeEngineSettingsForFirestore(
+    'user_123',
+    { ...baseCfg, stakeScalePct: 450 },
+    '2026-12-17T00:00:00.000Z',
+    true,
+  );
+  assert.equal(clampedHigh.stakeScalePct, 300);
 
   const zeroScale = sanitizeEngineSettingsForFirestore(
     'user_123',

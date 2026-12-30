@@ -704,12 +704,12 @@ export function settlePmuBet(
       }
       const inTop5 = top5.filter((n) => selection.includes(n)).length;
       if (inTop5 >= 4) {
-        const mult = Math.max(3.5, oddsAtBet * 0.25);
+        const mult = Math.min(16, Math.max(3.5, oddsAtBet * 0.12));
         return { won: true, winRank: 'Bonus 4/5', payoutReturn: Number((unitStake * mult).toFixed(2)) };
       }
       const bonus3 = top3.every((n) => selection.includes(n));
       if (bonus3) {
-        const mult = Math.max(2.2, oddsAtBet * 0.12);
+        const mult = Math.min(7, Math.max(2.0, oddsAtBet * 0.05));
         return { won: true, winRank: 'Bonus 3', payoutReturn: Number((unitStake * mult).toFixed(2)) };
       }
       return { won: false, winRank: null, payoutReturn: 0 };
